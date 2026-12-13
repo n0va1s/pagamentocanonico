@@ -21,7 +21,7 @@ Sistema de acompanhamento de pagamentos de membros via importação de extratos 
 
 | Camada | Tecnologia |
 |---|---|
-| Backend | Laravel 13, PHP 8.3+ |
+| Backend | Laravel 13, PHP 8.5+ |
 | Frontend | Livewire 4, Volt, Flux UI, Tailwind CSS 4 |
 | Banco | MySQL 8.4 (produção) / SQLite (testes) |
 | Cache & Queue | Redis |
@@ -34,7 +34,7 @@ Sistema de acompanhamento de pagamentos de membros via importação de extratos 
 
 ## Requisitos
 
-- PHP 8.3+
+- PHP 8.5+
 - Node.js 22+
 - Composer 2
 - Docker (para ambiente local com Sail)
@@ -167,7 +167,7 @@ Decisões arquiteturais documentadas em [`docs/adr/`](docs/adr/).
 | Workflow | Gatilho | O que faz |
 |---|---|---|
 | `lint.yml` | Push / PR em `main` | Verifica estilo com Laravel Pint |
-| `tests.yml` | Push / PR em `main` | Roda testes com Pest (PHP 8.3, 8.4, 8.5) |
+| `tests.yml` | Push / PR em `main` | Roda testes com Pest (PHP 8.5) |
 | `deploy.yml` | Push em `main` | Build + deploy via FTP para Hostinger |
 
 ### Secrets necessários no GitHub
