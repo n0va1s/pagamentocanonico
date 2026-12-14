@@ -15,7 +15,8 @@
     },
     "devDependencies": {
         "concurrently": "^10.1.0",
-        "vite-plugin-pwa": "^2.0.0"
+        "vite-plugin-pwa": "^2.0.0",
+        "workbox-build": "^7.4.1"
     },
     "optionalDependencies": {
         "@rollup/rollup-linux-x64-gnu": "^4.71.0",
