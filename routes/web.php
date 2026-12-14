@@ -39,20 +39,60 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
 require __DIR__.'/settings.php';
 
-Route::get('/limpar-tudo', function () {
-    Artisan::call('optimize:clear');
+Route::middleware(['auth', 'role:admin'])->group(function () {
+    Route::get('/limpar-tudo', function () {
+        Artisan::call('optimize:clear');
 
-    return 'Todos os caches foram limpos com sucesso!';
-});
+        return response(
+            "Todos os caches foram limpos com sucesso!\n\n".trim(Artisan::output()),
+            200,
+            ['Content-Type' => 'text/plain; charset=utf-8']
+        );
+    })->name('admin.limpar-tudo');
 
-Route::get('/otimizar-tudo', function () {
-    Artisan::call('optimize');
+    Route::get('/otimizar-tudo', function () {
+        Artisan::call('optimize');
 
-    return 'Aplicação otimizada com sucesso! (Configurações e rotas foram cacheadas)';
-});
+        return response(
+            "Aplicação otimizada com sucesso! (Configurações e rotas foram cacheadas)\n\n".trim(Artisan::output()),
+            200,
+            ['Content-Type' => 'text/plain; charset=utf-8']
+        );
+    })->name('admin.otimizar-tudo');
 
-Route::get('/storage-link', function () {
-    Artisan::call('storage:link');
+    Route::get('/storage-link', function () {
+        try {
+            $exitCode = Artisan::call('storage:link', ['--force' => true]);
+            $output = trim(Artisan::output());
+            $linkPath = public_path('storage');
+            $linkExiste = is_link($linkPath) || file_exists($linkPath);
+            $destino = is_link($linkPath) ? readlink($linkPath) : null;
 
-    return 'Link simbólico do storage criado com sucesso!';
+            $status = $exitCode === 0 && $linkExiste ? 200 : 500;
+            $resumo = $status === 200
+                ? 'Link simbólico do storage verificado/criado com sucesso!'
+                : 'Não foi possível criar o link simbólico do storage.';
+
+            $detalhes = [
+                $resumo,
+                '',
+                'Saída do Artisan: '.($output !== '' ? $output : '(sem saída)'),
+                'Caminho do link: '.$linkPath,
+                'Link ativo: '.($linkExiste ? 'Sim' : 'Não'),
+                'Destino: '.($destino ?? 'N/A'),
+            ];
+
+            return response(
+                implode("\n", $detalhes),
+                $status,
+                ['Content-Type' => 'text/plain; charset=utf-8']
+            );
+        } catch (Throwable $e) {
+            return response(
+                "Erro ao criar o link simbólico do storage:\n".$e->getMessage(),
+                500,
+                ['Content-Type' => 'text/plain; charset=utf-8']
+            );
+        }
+    })->name('admin.storage-link');
 });
