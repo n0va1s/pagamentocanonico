@@ -21,8 +21,8 @@ test('security settings page can be rendered', function () {
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('security.edit'))
         ->assertOk()
-        ->assertSee('Two-factor authentication')
-        ->assertSee('Enable 2FA');
+        ->assertSee('Autenticação em dois fatores')
+        ->assertSee('Ativar 2FA');
 });
 
 test('security settings page requires password confirmation when enabled', function () {
@@ -43,8 +43,8 @@ test('security settings page renders without two factor when feature is disabled
         ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('security.edit'))
         ->assertOk()
-        ->assertSee('Update password')
-        ->assertDontSee('Two-factor authentication');
+        ->assertSee('Atualizar senha')
+        ->assertDontSee('Autenticação em dois fatores');
 });
 
 test('two factor authentication disabled when confirmation abandoned between requests', function () {

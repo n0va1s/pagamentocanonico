@@ -11,7 +11,7 @@ use Livewire\Attributes\On;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
-new #[Title('Security settings')] class extends Component {
+new #[Title('Configurações de segurança')] class extends Component {
     use PasswordValidationRules;
 
     public string $current_password = '';

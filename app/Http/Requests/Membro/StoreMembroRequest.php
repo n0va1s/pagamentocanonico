@@ -42,6 +42,9 @@ class StoreMembroRequest extends FormRequest
             'end_logradouro' => ['nullable', 'string', 'max:150'],
             'end_numero' => ['nullable', 'string', 'max:20'],
             'end_complemento' => ['nullable', 'string', 'max:150'],
+            'num_latitude' => ['required', 'numeric', 'between:-90,90'],
+            'num_longitude' => ['required', 'numeric', 'between:-180,180'],
+            'arq_foto_portao' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'tip_associado' => ['required', 'string', Rule::enum(Perfil::class)],
             'des_telegram_chat_id' => ['nullable', 'string', 'max:50'],
         ];
@@ -60,6 +63,16 @@ class StoreMembroRequest extends FormRequest
             'eml_membro.unique' => 'Este e-mail já está cadastrado.',
             'tip_associado.required' => 'O tipo de associação é obrigatório.',
             'tip_associado.in' => 'O tipo de associação selecionado é inválido.',
+            'num_latitude.required' => 'A latitude é obrigatória.',
+            'num_latitude.numeric' => 'A latitude deve ser um número válido.',
+            'num_latitude.between' => 'A latitude deve estar entre -90 e 90.',
+            'num_longitude.required' => 'A longitude é obrigatória.',
+            'num_longitude.numeric' => 'A longitude deve ser um número válido.',
+            'num_longitude.between' => 'A longitude deve estar entre -180 e 180.',
+            'arq_foto_portao.required' => 'A foto do portão é obrigatória.',
+            'arq_foto_portao.image' => 'O arquivo deve ser uma imagem válida.',
+            'arq_foto_portao.mimes' => 'A foto do portão deve estar no formato JPG, PNG ou WEBP.',
+            'arq_foto_portao.max' => 'A foto do portão deve ter no máximo 5MB.',
         ];
     }
 }

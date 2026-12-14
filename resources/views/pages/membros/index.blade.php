@@ -15,6 +15,9 @@ new #[Title('Membros')] class extends Component {
     public string $busca        = '';
     public string $tip_associado = '';
     public string $selectedAssociacaoId = '';
+    public ?string $fotoModalUrl = null;
+    public ?string $fotoModalNome = null;
+    public ?string $fotoModalMapa = null;
 
     public function updatedBusca(): void
     {
@@ -37,6 +40,15 @@ new #[Title('Membros')] class extends Component {
         $membro->delete();
 
         \Flux::toast(variant: 'success', text: __('messages.alerts.success.deleted'));
+    }
+
+    public function abrirFotoPortao(int $id): void
+    {
+        $membro = Membro::findOrFail($id);
+        $this->fotoModalUrl = $membro->urlFotoPortao();
+        $this->fotoModalNome = $membro->nom_membro;
+        $this->fotoModalMapa = $membro->urlMapa();
+        $this->dispatch('open-modal', name: 'foto-portao-modal');
     }
 
     public function with(): array
@@ -201,7 +213,41 @@ new #[Title('Membros')] class extends Component {
                                     <span>{{ $membro->des_telegram_chat_id }}</span>
                                 </div>
                             @endif
+                            @if($membro->urlMapa())
+                                <div class="flex items-center gap-2">
+                                    <flux:icon name="map-pin" class="size-3.5 text-blue-500 flex-shrink-0" />
+                                    <a
+                                        href="{{ $membro->urlMapa() }}"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="text-blue-600 hover:underline dark:text-blue-400 font-medium"
+                                    >
+                                        Ver no mapa ({{ number_format((float) $membro->num_latitude, 5, '.', '') }}, {{ number_format((float) $membro->num_longitude, 5, '.', '') }})
+                                    </a>
+                                </div>
+                            @endif
                         </div>
+
+                        @if($membro->urlFotoPortao())
+                            <div class="pt-2">
+                                <button
+                                    type="button"
+                                    wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
+                                    class="group relative block w-full overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                    aria-label="Ampliar foto do portão de {{ $membro->nom_membro }}"
+                                >
+                                    <img
+                                        src="{{ $membro->urlFotoPortao() }}"
+                                        alt="Foto do portão de {{ $membro->nom_membro }}"
+                                        loading="lazy"
+                                        class="h-32 w-full object-cover transition duration-200 group-hover:scale-105"
+                                    />
+                                    <span class="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
+                                        <flux:icon name="photo" class="size-3" /> Foto do portão
+                                    </span>
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 </div>
 
@@ -241,5 +287,49 @@ new #[Title('Membros')] class extends Component {
             {{ $membros->links() }}
         </div>
     @endif
+
+    <flux:modal name="foto-portao-modal" class="max-w-2xl">
+        <div class="space-y-4">
+            <div>
+                <flux:heading size="lg">Foto do Portão</flux:heading>
+                @if($fotoModalNome)
+                    <flux:subheading>{{ $fotoModalNome }}</flux:subheading>
+                @endif
+            </div>
+
+            @if($fotoModalUrl)
+                <img
+                    src="{{ $fotoModalUrl }}"
+                    alt="Foto do portão de {{ $fotoModalNome }}"
+                    class="max-h-[70vh] w-full rounded-lg border border-neutral-200 object-contain dark:border-neutral-700"
+                />
+            @endif
+
+            <div class="flex flex-wrap items-center justify-end gap-2">
+                @if($fotoModalMapa)
+                    <flux:button
+                        variant="outline"
+                        icon="map-pin"
+                        href="{{ $fotoModalMapa }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        Abrir no Google Maps
+                    </flux:button>
+                @endif
+                @if($fotoModalUrl)
+                    <flux:button
+                        variant="primary"
+                        icon="arrow-top-right-on-square"
+                        href="{{ $fotoModalUrl }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        Abrir imagem
+                    </flux:button>
+                @endif
+            </div>
+        </div>
+    </flux:modal>
 
 </div>

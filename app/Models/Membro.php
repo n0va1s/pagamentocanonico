@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 
 class Membro extends Model
 {
@@ -32,6 +33,9 @@ class Membro extends Model
         'end_logradouro',
         'end_numero',
         'end_complemento',
+        'num_latitude',
+        'num_longitude',
+        'arq_foto_portao',
         'tip_associado',
         'usu_autorizador',
         'ind_aprovado',
@@ -54,13 +58,39 @@ class Membro extends Model
         'ind_aprovado' => 'boolean',
         'dat_nascimento' => 'date',
         'dat_adesao' => 'date',
+        'num_latitude' => 'decimal:7',
+        'num_longitude' => 'decimal:7',
     ];
+
+    public function urlFotoPortao(): ?string
+    {
+        if (! $this->arq_foto_portao) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($this->arq_foto_portao);
+    }
+
+    public function urlMapa(): ?string
+    {
+        if ($this->num_latitude === null || $this->num_longitude === null) {
+            return null;
+        }
+
+        return sprintf('https://www.google.com/maps?q=%s,%s', $this->num_latitude, $this->num_longitude);
+    }
 
     protected static function booted(): void
     {
         static::addGlobalScope('associacao', function (Builder $builder) {
             if (auth()->check() && ! auth()->user()->isAdmin()) {
                 $builder->where('idt_associacao', auth()->user()->getMembroAssociacaoId());
+            }
+        });
+
+        static::deleting(function (Membro $membro) {
+            if ($membro->arq_foto_portao && Storage::disk('public')->exists($membro->arq_foto_portao)) {
+                Storage::disk('public')->delete($membro->arq_foto_portao);
             }
         });
 

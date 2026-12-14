@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Http;
 use Livewire\Attributes\Title;
 use Livewire\Volt\Component;
 
-new #[Title('Dashboard')] class extends Component
+new #[Title('Painel')] class extends Component
 {
     public ?int $selectedImportId = null;
 
@@ -23,23 +23,7 @@ new #[Title('Dashboard')] class extends Component
 
     public ?int $selectedMonth = null;
 
-    // Member properties
-    public string $activeTab = 'pagamentos';
-
-    public string $nom_membro = '';
-
-    public ?string $nom_apelido = null;
-
-    public ?string $tel_membro = null;
-
-    public ?string $end_logradouro = null;
-
-    public ?string $end_numero = null;
-
-    public ?string $end_complemento = null;
-
-    public ?string $des_telegram_chat_id = null;
-
+    // Member contact properties
     public string $contactName = '';
 
     public string $contactEmail = '';
@@ -48,20 +32,19 @@ new #[Title('Dashboard')] class extends Component
 
     public ?int $contactAssociacaoId = null;
 
+    // Modal de visualização da foto do portão
+    public ?string $fotoModalUrl = null;
+
+    public ?string $fotoModalNome = null;
+
+    public ?string $fotoModalMapa = null;
+
     public function mount(): void
     {
         $user = auth()->user();
-        if ($user->isMembro()) {
+        if (! $user->isAdmin() && ! $user->isDiretor()) {
             $membro = $user->membro;
             if ($membro) {
-                $this->nom_membro = $membro->nom_membro;
-                $this->nom_apelido = $membro->nom_apelido;
-                $this->tel_membro = $membro->tel_membro;
-                $this->end_logradouro = $membro->end_logradouro;
-                $this->end_numero = $membro->end_numero;
-                $this->end_complemento = $membro->end_complemento;
-                $this->des_telegram_chat_id = $membro->des_telegram_chat_id;
-
                 $this->contactName = $membro->nom_membro;
                 $this->contactEmail = $membro->eml_membro;
                 $this->contactAssociacaoId = $membro->idt_associacao;
@@ -90,33 +73,34 @@ new #[Title('Dashboard')] class extends Component
         $this->redirect(route('dashboard', ['import' => $this->selectedImportId]), navigate: true);
     }
 
-    public function updateProfile(): void
+    public function abrirFotoPortao(int $membroId): void
     {
-        $membro = auth()->user()->membro;
-        if (! $membro) {
-            Flux::toast(variant: 'danger', text: 'Membro não cadastrado.');
+        $user = auth()->user();
 
+        $query = Membro::withoutGlobalScope('associacao')
+            ->where('idt_membro', $membroId)
+            ->where('ind_aprovado', true);
+
+        if ($user->isDiretor()) {
+            $associacaoId = $user->getMembroAssociacaoId();
+            if ($associacaoId === null) {
+                return;
+            }
+            $query->where('idt_associacao', $associacaoId);
+        } elseif (! $user->isAdmin()) {
+            $query->where('idt_membro', $user->idt_membro);
+        }
+
+        $membro = $query->first();
+
+        if (! $membro || ! $membro->urlFotoPortao()) {
             return;
         }
-        $this->validate([
-            'nom_membro' => 'required|string|max:255',
-            'nom_apelido' => 'nullable|string|max:100',
-            'tel_membro' => 'nullable|string|max:20',
-            'end_logradouro' => 'nullable|string|max:150',
-            'end_numero' => 'nullable|string|max:20',
-            'end_complemento' => 'nullable|string|max:150',
-            'des_telegram_chat_id' => 'nullable|string|max:50',
-        ]);
-        $membro->update([
-            'nom_membro' => $this->nom_membro,
-            'nom_apelido' => $this->nom_apelido ?: null,
-            'tel_membro' => $this->tel_membro,
-            'end_logradouro' => $this->end_logradouro,
-            'end_numero' => $this->end_numero,
-            'end_complemento' => $this->end_complemento,
-            'des_telegram_chat_id' => $this->des_telegram_chat_id,
-        ]);
-        Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+
+        $this->fotoModalUrl = $membro->urlFotoPortao();
+        $this->fotoModalNome = $membro->nom_membro;
+        $this->fotoModalMapa = $membro->urlMapa();
+        $this->dispatch('open-modal', name: 'foto-portao-modal');
     }
 
     public function submitContact(): void
@@ -236,7 +220,7 @@ new #[Title('Dashboard')] class extends Component
     {
         $user = auth()->user();
 
-        if ($user->isMembro()) {
+        if (! $user->isAdmin() && ! $user->isDiretor()) {
             $membro = $user->membro;
             $resumosPendentes = collect();
             $resumosRegularizados = collect();
@@ -458,6 +442,9 @@ new #[Title('Dashboard')] class extends Component
                 'nome' => 'Transações Avulsas / Não Identificadas',
                 'membro_id' => null,
                 'is_member' => false,
+                'is_aprovado' => false,
+                'url_mapa' => null,
+                'url_foto_portao' => null,
                 'meses' => [],
                 'total' => 0,
                 'situacao' => 'Adimplente',
@@ -483,6 +470,9 @@ new #[Title('Dashboard')] class extends Component
                 'nome' => $membro->nom_membro,
                 'membro_id' => $membroId,
                 'is_member' => true,
+                'is_aprovado' => true,
+                'url_mapa' => $membro->urlMapa(),
+                'url_foto_portao' => $membro->urlFotoPortao(),
                 'meses' => [],
                 'total' => 0,
                 'situacao' => 'Adimplente',
@@ -548,10 +538,14 @@ new #[Title('Dashboard')] class extends Component
         $resumosInativos = $resumosAnoCollection->whereNotNull('idt_membro')->whereNotIn('idt_membro', $membrosIdsAtivos)->groupBy('idt_membro');
         foreach ($resumosInativos as $membroId => $resumosMembro) {
             $membroInativo = Membro::withoutGlobalScope('associacao')->find($membroId);
+            $aprovadoInativo = (bool) $membroInativo?->ind_aprovado;
             $linha = [
                 'nome' => ($membroInativo ? $membroInativo->nom_membro : 'Membro Excluído').' (Inativo)',
                 'membro_id' => $membroId,
                 'is_member' => true,
+                'is_aprovado' => $aprovadoInativo,
+                'url_mapa' => $aprovadoInativo ? $membroInativo->urlMapa() : null,
+                'url_foto_portao' => $aprovadoInativo ? $membroInativo->urlFotoPortao() : null,
                 'meses' => [],
                 'total' => 0,
                 'situacao' => 'Inativo',
@@ -801,8 +795,60 @@ new #[Title('Dashboard')] class extends Component
                                         <span class="pc-badge muted">{{ $membro->tip_associado->label() }}</span>
                                     </div>
                                     <div>
-                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">Nome registrado</div>
-                                        <div style="font-size:0.875rem;font-weight:600;color:var(--pc-text)">{{ $membro->nom_membro }}</div>
+                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.35rem">Nome registrado</div>
+                                        <div class="flex items-center gap-2.5">
+                                            @if($membro->urlFotoPortao())
+                                                <button
+                                                    type="button"
+                                                    wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
+                                                    title="Foto do portão cadastrada — clique para ampliar"
+                                                    aria-label="Ver foto do portão de {{ $membro->nom_membro }}"
+                                                    class="shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition hover:opacity-90"
+                                                >
+                                                    <img
+                                                        src="{{ $membro->urlFotoPortao() }}"
+                                                        alt="Foto do portão de {{ $membro->nom_membro }}"
+                                                        loading="lazy"
+                                                        class="h-10 w-10 object-cover"
+                                                    />
+                                                </button>
+                                            @else
+                                                <a
+                                                    href="{{ route('profile.edit') }}"
+                                                    wire:navigate
+                                                    title="Foto do portão não cadastrada — clique para enviar no perfil"
+                                                    aria-label="Foto do portão de {{ $membro->nom_membro }} não cadastrada"
+                                                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-[9px] font-medium text-neutral-400 hover:border-blue-400 hover:text-blue-500 dark:border-neutral-600 dark:bg-zinc-800/50 dark:text-neutral-500 transition"
+                                                >
+                                                    Sem foto
+                                                </a>
+                                            @endif
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <span style="font-size:0.875rem;font-weight:600;color:var(--pc-text)">{{ $membro->nom_membro }}</span>
+                                                @if($membro->urlMapa())
+                                                    <a
+                                                        href="{{ $membro->urlMapa() }}"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        title="Localização cadastrada — abrir no Google Maps"
+                                                        aria-label="Abrir localização de {{ $membro->nom_membro }} no Google Maps"
+                                                        class="inline-flex items-center justify-center rounded p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 transition"
+                                                    >
+                                                        <flux:icon name="map-pin" class="size-4" />
+                                                    </a>
+                                                @else
+                                                    <a
+                                                        href="{{ route('profile.edit') }}"
+                                                        wire:navigate
+                                                        title="Localização não cadastrada — clique para informar no perfil"
+                                                        aria-label="Localização de {{ $membro->nom_membro }} não cadastrada"
+                                                        class="inline-flex items-center justify-center rounded p-1 text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-400 transition"
+                                                    >
+                                                        <flux:icon name="map-pin" class="size-4" />
+                                                    </a>
+                                                @endif
+                                            </div>
+                                        </div>
                                     </div>
                                     <div>
                                         <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">E-mail</div>
@@ -1006,12 +1052,63 @@ new #[Title('Dashboard')] class extends Component
                                     @forelse($dadosDashboard as $row)
                                         <tr class="transition hover:bg-neutral-50/50 dark:hover:bg-zinc-800/30 {{ $row['situacao']==='Inadimplente' ? 'bg-red-50/10 dark:bg-red-950/5' : '' }}">
                                             <td class="px-4 py-3">
-                                                <div class="flex items-center gap-2">
-                                                    <div class="hidden sm:flex h-8 w-8 items-center justify-center rounded-full bg-neutral-200 text-xs font-bold text-neutral-600 dark:bg-zinc-700 dark:text-neutral-300">
-                                                        {{ strtoupper(substr($row['nome'],0,1)) }}
-                                                    </div>
+                                                <div class="flex items-center gap-2.5">
+                                                    @if($row['is_aprovado'] && $row['membro_id'])
+                                                        @if($row['url_foto_portao'])
+                                                            <button
+                                                                type="button"
+                                                                wire:click="abrirFotoPortao({{ $row['membro_id'] }})"
+                                                                title="Foto do portão cadastrada — clique para ampliar"
+                                                                aria-label="Ver foto do portão de {{ $row['nome'] }}"
+                                                                class="shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition hover:opacity-90"
+                                                            >
+                                                                <img
+                                                                    src="{{ $row['url_foto_portao'] }}"
+                                                                    alt="Foto do portão de {{ $row['nome'] }}"
+                                                                    loading="lazy"
+                                                                    class="h-10 w-10 object-cover"
+                                                                />
+                                                            </button>
+                                                        @else
+                                                            <a
+                                                                href="{{ route('membros.edit', $row['membro_id']) }}"
+                                                                wire:navigate
+                                                                title="Foto do portão não cadastrada — clique para editar membro"
+                                                                aria-label="Foto do portão de {{ $row['nome'] }} não cadastrada"
+                                                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-[9px] font-medium text-neutral-400 hover:border-blue-400 hover:text-blue-500 dark:border-neutral-600 dark:bg-zinc-800/50 dark:text-neutral-500 transition"
+                                                            >
+                                                                Sem foto
+                                                            </a>
+                                                        @endif
+                                                    @endif
                                                     <div>
-                                                        <p class="font-semibold text-neutral-800 dark:text-neutral-200">{{ $row['nome'] }}</p>
+                                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                                            <p class="font-semibold text-neutral-800 dark:text-neutral-200">{{ $row['nome'] }}</p>
+                                                            @if($row['is_aprovado'] && $row['membro_id'])
+                                                                @if($row['url_mapa'])
+                                                                    <a
+                                                                        href="{{ $row['url_mapa'] }}"
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        title="Localização cadastrada — abrir no Google Maps"
+                                                                        aria-label="Abrir localização de {{ $row['nome'] }} no Google Maps"
+                                                                        class="inline-flex items-center justify-center rounded p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 transition"
+                                                                    >
+                                                                        <flux:icon name="map-pin" class="size-4" />
+                                                                    </a>
+                                                                @else
+                                                                    <a
+                                                                        href="{{ route('membros.edit', $row['membro_id']) }}"
+                                                                        wire:navigate
+                                                                        title="Localização não cadastrada — clique para editar membro"
+                                                                        aria-label="Localização de {{ $row['nome'] }} não cadastrada"
+                                                                        class="inline-flex items-center justify-center rounded p-1 text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-400 transition"
+                                                                    >
+                                                                        <flux:icon name="map-pin" class="size-4" />
+                                                                    </a>
+                                                                @endif
+                                                            @endif
+                                                        </div>
                                                         @if($row['is_member'])
                                                             <span class="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">Membro</span>
                                                         @else
@@ -1091,4 +1188,48 @@ new #[Title('Dashboard')] class extends Component
                 </div>
             </div>
         @endif
+
+        <flux:modal name="foto-portao-modal" class="max-w-2xl">
+            <div class="space-y-4">
+                <div>
+                    <flux:heading size="lg">Foto do Portão</flux:heading>
+                    @if($fotoModalNome)
+                        <flux:subheading>{{ $fotoModalNome }}</flux:subheading>
+                    @endif
+                </div>
+
+                @if($fotoModalUrl)
+                    <img
+                        src="{{ $fotoModalUrl }}"
+                        alt="Foto do portão de {{ $fotoModalNome }}"
+                        class="max-h-[70vh] w-full rounded-lg border border-neutral-200 object-contain dark:border-neutral-700"
+                    />
+                @endif
+
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    @if($fotoModalMapa)
+                        <flux:button
+                            variant="outline"
+                            icon="map-pin"
+                            href="{{ $fotoModalMapa }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Abrir no Google Maps
+                        </flux:button>
+                    @endif
+                    @if($fotoModalUrl)
+                        <flux:button
+                            variant="primary"
+                            icon="arrow-top-right-on-square"
+                            href="{{ $fotoModalUrl }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            Abrir imagem
+                        </flux:button>
+                    @endif
+                </div>
+            </div>
+        </flux:modal>
     </div>
