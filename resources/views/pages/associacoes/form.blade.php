@@ -1,17 +1,23 @@
 <?php
 
 use App\Models\Associacao;
-use Livewire\Volt\Component;
 use Illuminate\Validation\Rule;
+use Livewire\Volt\Component;
 
-new class extends Component {
+new class extends Component
+{
     public ?Associacao $associacao = null;
 
     public string $novaAssociacaoNome = '';
+
     public string $novaAssociacaoTelefone = '';
+
     public string $novaAssociacaoPix = '';
+
     public ?string $novaAssociacaoTaxa = null;
+
     public ?string $novaAssociacaoAnual = null;
+
     public ?string $novaAssociacaoInicioCobranca = '2025-01-01';
 
     public function mount(?Associacao $associacao = null): void
@@ -35,8 +41,8 @@ new class extends Component {
 
         $this->validate([
             'novaAssociacaoNome' => [
-                'required', 'string', 'min:3', 'max:100', 
-                Rule::unique('associacoes', 'nom_associacao')->ignore($id, 'idt_associacao')
+                'required', 'string', 'min:3', 'max:100',
+                Rule::unique('associacoes', 'nom_associacao')->ignore($id, 'idt_associacao'),
             ],
             'novaAssociacaoTelefone' => ['nullable', 'string', 'max:20'],
             'novaAssociacaoPix' => ['nullable', 'string', 'max:100'],
@@ -55,7 +61,7 @@ new class extends Component {
             'dat_inicio_cobranca' => $this->novaAssociacaoInicioCobranca ?: null,
         ];
 
-        $isNew = !$this->associacao?->exists;
+        $isNew = ! $this->associacao?->exists;
 
         if ($this->associacao?->exists) {
             $this->associacao->update($dados);
@@ -68,7 +74,7 @@ new class extends Component {
         $novaTaxa = $this->novaAssociacaoTaxa ?: null;
         $novaAnual = $this->novaAssociacaoAnual ?: null;
 
-        if (!$taxaVigente || $taxaVigente->val_taxa != $novaTaxa || $taxaVigente->val_anual != $novaAnual) {
+        if (! $taxaVigente || $taxaVigente->val_taxa != $novaTaxa || $taxaVigente->val_anual != $novaAnual) {
             if ($taxaVigente) {
                 $taxaVigente->update(['dat_fim' => now()->subDay()]);
             }
@@ -79,7 +85,7 @@ new class extends Component {
             ]);
         }
 
-        \Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+        $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.saved'));
 
         if ($isNew) {
             $this->redirectRoute('associacoes.index', navigate: true);
@@ -87,52 +93,71 @@ new class extends Component {
     }
 }; ?>
 
-<div>
-    <form wire:submit="salvar" class="space-y-6">
-        <flux:card class="space-y-6">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field class="md:col-span-2">
-                    <flux:label for="novaAssociacaoNome" required>Nome da Associação</flux:label>
-                    <flux:input id="novaAssociacaoNome" wire:model="novaAssociacaoNome" placeholder="Ex: Associação Canônica..." required />
-                    <flux:error name="novaAssociacaoNome" />
-                </flux:field>
+<form wire:submit="salvar" class="space-y-5">
+    <div class="card border border-base-300 bg-base-100">
+        <div class="card-body p-4 sm:p-6">
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div class="md:col-span-2">
+                    <x-ui.input
+                        id="novaAssociacaoNome"
+                        label="Nome da Associação"
+                        wire:model="novaAssociacaoNome"
+                        placeholder="Ex: Associação Canônica..."
+                        required
+                    />
+                </div>
 
-                <flux:field>
-                    <flux:label for="novaAssociacaoTelefone">Telefone de Contato</flux:label>
-                    <flux:input id="novaAssociacaoTelefone" wire:model="novaAssociacaoTelefone" placeholder="Ex: (11) 99999-9999" />
-                    <flux:error name="novaAssociacaoTelefone" />
-                </flux:field>
+                <x-ui.input
+                    id="novaAssociacaoTelefone"
+                    label="Telefone de Contato"
+                    wire:model="novaAssociacaoTelefone"
+                    placeholder="Ex: (11) 99999-9999"
+                />
 
-                <flux:field>
-                    <flux:label for="novaAssociacaoPix">Chave PIX</flux:label>
-                    <flux:input id="novaAssociacaoPix" wire:model="novaAssociacaoPix" placeholder="Ex: email@dominio.com" />
-                    <flux:error name="novaAssociacaoPix" />
-                </flux:field>
+                <x-ui.input
+                    id="novaAssociacaoPix"
+                    label="Chave PIX"
+                    wire:model="novaAssociacaoPix"
+                    placeholder="Ex: email@dominio.com"
+                />
 
-                <flux:field>
-                    <flux:label for="novaAssociacaoTaxa">Valor da Mensalidade (R$)</flux:label>
-                    <flux:input id="novaAssociacaoTaxa" wire:model="novaAssociacaoTaxa" type="number" step="0.01" placeholder="Ex: 50.00" />
-                    <flux:error name="novaAssociacaoTaxa" />
-                </flux:field>
+                <x-ui.input
+                    id="novaAssociacaoTaxa"
+                    label="Valor da Mensalidade (R$)"
+                    wire:model="novaAssociacaoTaxa"
+                    type="number"
+                    step="0.01"
+                    placeholder="Ex: 50.00"
+                />
 
-                <flux:field>
-                    <flux:label for="novaAssociacaoAnual">Valor da Anuidade (R$)</flux:label>
-                    <flux:input id="novaAssociacaoAnual" wire:model="novaAssociacaoAnual" type="number" step="0.01" placeholder="Ex: 500.00" />
-                    <flux:error name="novaAssociacaoAnual" />
-                </flux:field>
+                <x-ui.input
+                    id="novaAssociacaoAnual"
+                    label="Valor da Anuidade (R$)"
+                    wire:model="novaAssociacaoAnual"
+                    type="number"
+                    step="0.01"
+                    placeholder="Ex: 500.00"
+                />
 
-                <flux:field class="md:col-span-2">
-                    <flux:label for="novaAssociacaoInicioCobranca">Início das Cobranças no Sistema (Marco Inicial)</flux:label>
-                    <flux:input id="novaAssociacaoInicioCobranca" wire:model="novaAssociacaoInicioCobranca" type="date" />
-                    <flux:description>Data a partir da qual o sistema começa a exigir mensalidades dos associados (membros antigos não terão cobranças retroativas anteriores a esta data).</flux:description>
-                    <flux:error name="novaAssociacaoInicioCobranca" />
-                </flux:field>
+                <div class="md:col-span-2">
+                    <x-ui.input
+                        id="novaAssociacaoInicioCobranca"
+                        label="Início das Cobranças no Sistema (Marco Inicial)"
+                        wire:model="novaAssociacaoInicioCobranca"
+                        type="date"
+                        hint="Data a partir da qual o sistema começa a exigir mensalidades dos associados (membros antigos não terão cobranças retroativas anteriores a esta data)."
+                    />
+                </div>
             </div>
-        </flux:card>
-
-        <div class="flex items-center justify-end gap-3">
-            <flux:button type="button" variant="ghost" wire:navigate href="{{ route('associacoes.index') }}">Cancelar</flux:button>
-            <flux:button type="submit" variant="primary">Salvar</flux:button>
         </div>
-    </form>
-</div>
+    </div>
+
+    <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <a href="{{ route('associacoes.index') }}" wire:navigate class="btn btn-ghost min-h-12">
+            Cancelar
+        </a>
+        <button type="submit" wire:loading.attr="disabled" class="btn btn-primary min-h-12">
+            Salvar
+        </button>
+    </div>
+</form>

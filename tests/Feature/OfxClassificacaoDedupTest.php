@@ -17,8 +17,13 @@ uses(RefreshDatabase::class);
  *
  * @param  array<int, array<string, string>>  $blocos
  */
-function escreverOfxTemporario(array $blocos, string $bankId = '77', string $acctId = '99999-9'): string
-{
+function escreverOfxTemporario(
+    array $blocos,
+    string $bankId = '77',
+    string $acctId = '99999-9',
+    string $dtStart = '20260825000000[-3:BRT]',
+    string $dtEnd = '20260930000000[-3:BRT]',
+): string {
     $linhasBlocos = '';
     foreach ($blocos as $i => $b) {
         $tipo = $b['TRNTYPE'] ?? 'CREDIT';
@@ -57,8 +62,8 @@ function escreverOfxTemporario(array $blocos, string $bankId = '77', string $acc
               <ACCTID>{$acctId}
             </BANKACCTFROM>
             <BANKTRANLIST>
-              <DTSTART>20260825000000[-3:BRT]
-              <DTEND>20260930000000[-3:BRT]
+              <DTSTART>{$dtStart}
+              <DTEND>{$dtEnd}
     {$linhasBlocos}
             </BANKTRANLIST>
           </STMTRS>
@@ -117,102 +122,230 @@ function criarContextoClassificacao(): Associacao
     return $associacao;
 }
 
+/**
+ * Gera um OFX sintético de setembro/2026 (25/08..30/09) equivalente ao cenário
+ * esperado pelos testes de classificação e deduplicação.
+ */
+function escreverOfxSetembroSintetico(): string
+{
+    return escreverOfxTemporario(
+        [
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260828000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'SET_OVERLAP_1',
+                'CHECKNUM' => '70000000000001',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '28/08 09:10 MARIA SOBREPOSTA',
+            ],
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260902000000[-3:BRT]',
+                'TRNAMT' => '240.00',
+                'FITID' => 'SET_RF_1',
+                'CHECKNUM' => '9903',
+                'NAME' => 'BB Rende Fácil',
+                'MEMO' => 'BB Rende Fácil',
+            ],
+            [
+                'TRNTYPE' => 'DEBIT',
+                'DTPOSTED' => '20260903000000[-3:BRT]',
+                'TRNAMT' => '-100.00',
+                'FITID' => 'SET_RF_2',
+                'CHECKNUM' => '9903',
+                'NAME' => 'BB Rende Fácil',
+                'MEMO' => 'BB Rende Fácil',
+            ],
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260910000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'SET_JOAO_1',
+                'CHECKNUM' => '50552236870722',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '10/09 14:20 00085236250110 JOAO PAULO',
+            ],
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260915000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'SET_ROBERTO_1',
+                'CHECKNUM' => '11729024928721',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '15/09 10:00 ROBERTO LINDAU',
+            ],
+        ],
+        bankId: '1',
+        acctId: '32443-4',
+        dtStart: '20260825000000[-3:BRT]',
+        dtEnd: '20260930000000[-3:BRT]',
+    );
+}
+
+/**
+ * Gera um OFX sintético de agosto/2026 (29/07..31/08) com recorte sobreposto
+ * ao OFX de setembro (mesmo CHECKNUM, FITID divergente).
+ */
+function escreverOfxAgostoSintetico(): string
+{
+    return escreverOfxTemporario(
+        [
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260828000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'AGO_OVERLAP_1',
+                'CHECKNUM' => '70000000000001',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '28/08 09:10 MARIA SOBREPOSTA',
+            ],
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260730000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'AGO_JUL_1',
+                'CHECKNUM' => '70000000000002',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '30/07 11:00 ANA JULHO',
+            ],
+            [
+                'TRNTYPE' => 'CREDIT',
+                'DTPOSTED' => '20260805000000[-3:BRT]',
+                'TRNAMT' => '40.00',
+                'FITID' => 'AGO_AGO_1',
+                'CHECKNUM' => '70000000000003',
+                'NAME' => 'Pix - Recebido',
+                'MEMO' => '05/08 16:00 CARLOS AGOSTO',
+            ],
+        ],
+        bankId: '1',
+        acctId: '32443-4',
+        dtStart: '20260729000000[-3:BRT]',
+        dtEnd: '20260831000000[-3:BRT]',
+    );
+}
+
 test('reimportar o mesmo arquivo OFX é idempotente', function () {
     $associacao = criarContextoClassificacao();
     $service = new OfxParserService;
-    $arquivo = base_path('scripts/202609.ofx');
+    $arquivo = escreverOfxSetembroSintetico();
 
-    $ofx1 = $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
+    try {
+        $ofx1 = $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
 
-    $ofxCount1 = Ofx::count();
-    $transacaoCount1 = Transacao::count();
-    $resumoCount1 = Resumo::count();
+        $ofxCount1 = Ofx::count();
+        $transacaoCount1 = Transacao::count();
+        $resumoCount1 = Resumo::count();
 
-    $ofx2 = $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
+        $ofx2 = $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
 
-    // Mesmo registro Ofx (chave lógica associação+banco+conta, sem período).
-    expect($ofx2->idt_ofx)->toBe($ofx1->idt_ofx);
+        // Mesmo registro Ofx (chave lógica associação+banco+conta, sem período).
+        expect($ofx2->idt_ofx)->toBe($ofx1->idt_ofx);
 
-    // Contagens estáveis: 0 transações novas, 0 Ofx novos, sem resumos duplicados.
-    expect(Ofx::count())->toBe($ofxCount1);
-    expect(Transacao::count())->toBe($transacaoCount1);
-    expect(Resumo::count())->toBe($resumoCount1);
+        // Contagens estáveis: 0 transações novas, 0 Ofx novos, sem resumos duplicados.
+        expect(Ofx::count())->toBe($ofxCount1);
+        expect(Transacao::count())->toBe($transacaoCount1);
+        expect(Resumo::count())->toBe($resumoCount1);
+    } finally {
+        @unlink($arquivo);
+    }
 });
 
 test('recorte sobreposto reconcilia no mesmo Ofx sem duplicar transações', function () {
     $associacao = criarContextoClassificacao();
     $service = new OfxParserService;
+    $arquivoSet = escreverOfxSetembroSintetico();
+    $arquivoAgo = escreverOfxAgostoSintetico();
 
-    $ofxSet = $service->processar(base_path('scripts/202609.ofx'), '202609.ofx', $associacao->idt_associacao);
-    $transacaoCountSet = Transacao::count();
+    try {
+        $ofxSet = $service->processar($arquivoSet, '202609.ofx', $associacao->idt_associacao);
+        $transacaoCountSet = Transacao::count();
 
-    // 202608 cobre 29/07..31/08 (recorte sobreposto); mesmo contexto (banco+conta).
-    $ofxAgo = $service->processar(base_path('scripts/202608.ofx'), '202608.ofx', $associacao->idt_associacao);
+        // 202608 cobre 29/07..31/08 (recorte sobreposto); mesmo contexto (banco+conta).
+        $ofxAgo = $service->processar($arquivoAgo, '202608.ofx', $associacao->idt_associacao);
 
-    // Deve reconciliar no MESMO registro Ofx.
-    expect($ofxAgo->idt_ofx)->toBe($ofxSet->idt_ofx);
-    expect(Ofx::count())->toBe(1);
+        // Deve reconciliar no MESMO registro Ofx.
+        expect($ofxAgo->idt_ofx)->toBe($ofxSet->idt_ofx);
+        expect(Ofx::count())->toBe(1);
 
-    // João Paulo (CPF 85236250110) em setembro/2026 soma 40,00 — não dobra.
-    $somaJoaoPauloSet = Transacao::withoutGlobalScope('associacao')
-        ->where('num_cpf_pagador', '85236250110')
-        ->whereYear('dat_transacao', 2026)
-        ->whereMonth('dat_transacao', 9)
-        ->sum('val_transacao');
+        // Apenas as 2 transações novas de julho/agosto entram; a sobreposta não duplica.
+        expect(Transacao::count())->toBe($transacaoCountSet + 2);
 
-    expect((float) $somaJoaoPauloSet)->toBe(40.00);
+        // João Paulo (CPF 85236250110) em setembro/2026 soma 40,00 — não dobra.
+        $somaJoaoPauloSet = Transacao::withoutGlobalScope('associacao')
+            ->where('num_cpf_pagador', '85236250110')
+            ->whereYear('dat_transacao', 2026)
+            ->whereMonth('dat_transacao', 9)
+            ->sum('val_transacao');
 
-    // Reimportar setembro novamente não cria transações novas.
-    $antes = Transacao::count();
-    $service->processar(base_path('scripts/202609.ofx'), '202609.ofx', $associacao->idt_associacao);
-    expect(Transacao::count())->toBe($antes);
+        expect((float) $somaJoaoPauloSet)->toBe(40.00);
+
+        // Reimportar setembro novamente não cria transações novas.
+        $antes = Transacao::count();
+        $service->processar($arquivoSet, '202609.ofx', $associacao->idt_associacao);
+        expect(Transacao::count())->toBe($antes);
+    } finally {
+        @unlink($arquivoSet);
+        @unlink($arquivoAgo);
+    }
 });
 
 test('transações Rende Fácil ficam fora da computação mas continuam gravadas', function () {
     $associacao = criarContextoClassificacao();
     $service = new OfxParserService;
+    $arquivo = escreverOfxSetembroSintetico();
 
-    $service->processar(base_path('scripts/202609.ofx'), '202609.ofx', $associacao->idt_associacao);
+    try {
+        $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
 
-    $rendeFacil = Transacao::withoutGlobalScope('associacao')
-        ->where('num_check', '9903')
-        ->get();
+        $rendeFacil = Transacao::withoutGlobalScope('associacao')
+            ->where('num_check', '9903')
+            ->get();
 
-    // Rende Fácil continua gravado (nada ignorado na importação).
-    expect($rendeFacil->count())->toBeGreaterThan(0);
+        // Rende Fácil continua gravado (nada ignorado na importação).
+        expect($rendeFacil->count())->toBeGreaterThan(0);
 
-    // Todas marcadas como não computáveis em receita e despesa.
-    expect($rendeFacil->every(fn ($t) => $t->ind_computa_receita === false))->toBeTrue();
-    expect($rendeFacil->every(fn ($t) => $t->ind_computa_despesa === false))->toBeTrue();
+        // Todas marcadas como não computáveis em receita e despesa.
+        expect($rendeFacil->every(fn ($t) => $t->ind_computa_receita === false))->toBeTrue();
+        expect($rendeFacil->every(fn ($t) => $t->ind_computa_despesa === false))->toBeTrue();
+    } finally {
+        @unlink($arquivo);
+    }
 });
 
 test('resumos de receita não incluem Rende Fácil', function () {
     $associacao = criarContextoClassificacao();
     $service = new OfxParserService;
+    $arquivo = escreverOfxSetembroSintetico();
 
-    $ofx = $service->processar(base_path('scripts/202609.ofx'), '202609.ofx', $associacao->idt_associacao);
+    try {
+        $ofx = $service->processar($arquivo, '202609.ofx', $associacao->idt_associacao);
 
-    // Nenhuma transação não computável de receita deve estar vinculada a um resumo.
-    $naoComputaveisComResumo = Transacao::withoutGlobalScope('associacao')
-        ->where('idt_ofx', $ofx->idt_ofx)
-        ->where('ind_computa_receita', false)
-        ->whereNotNull('idt_resumo')
-        ->count();
+        // Nenhuma transação não computável de receita deve estar vinculada a um resumo.
+        $naoComputaveisComResumo = Transacao::withoutGlobalScope('associacao')
+            ->where('idt_ofx', $ofx->idt_ofx)
+            ->where('ind_computa_receita', false)
+            ->whereNotNull('idt_resumo')
+            ->count();
 
-    expect($naoComputaveisComResumo)->toBe(0);
+        expect($naoComputaveisComResumo)->toBe(0);
 
-    // O crédito Rende Fácil (240,00) não deve inflar nenhum resumo de receita.
-    $somaResumos = Resumo::withoutGlobalScope('associacao')
-        ->where('idt_ofx', $ofx->idt_ofx)
-        ->sum('val_total');
+        // O crédito Rende Fácil (240,00) não deve inflar nenhum resumo de receita.
+        $somaResumos = Resumo::withoutGlobalScope('associacao')
+            ->where('idt_ofx', $ofx->idt_ofx)
+            ->sum('val_total');
 
-    $somaReceitaComputavel = Transacao::withoutGlobalScope('associacao')
-        ->where('idt_ofx', $ofx->idt_ofx)
-        ->where('val_transacao', '>', 0)
-        ->where('ind_computa_receita', true)
-        ->sum('val_transacao');
+        $somaReceitaComputavel = Transacao::withoutGlobalScope('associacao')
+            ->where('idt_ofx', $ofx->idt_ofx)
+            ->where('val_transacao', '>', 0)
+            ->where('ind_computa_receita', true)
+            ->sum('val_transacao');
 
-    expect((float) $somaResumos)->toBe((float) $somaReceitaComputavel);
+        expect((float) $somaResumos)->toBe((float) $somaReceitaComputavel);
+    } finally {
+        @unlink($arquivo);
+    }
 });
 
 // -----------------------------------------------------------------------------

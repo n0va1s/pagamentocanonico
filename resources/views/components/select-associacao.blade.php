@@ -7,18 +7,24 @@
 
 @php
     $items = $associacoes ?? \App\Models\Associacao::orderBy('nom_associacao')->get();
+    $wireModel = $attributes->wire('model')->value();
+    $fieldName = $attributes->get('name');
+    $selectedValue = (! $wireModel && $fieldName) ? old($fieldName) : null;
 @endphp
 
-<flux:select {{ $attributes }}>
+<x-ui.select {{ $attributes }}>
     @if($showAllOption)
-        <flux:select.option value="">{{ $allOptionLabel }}</flux:select.option>
+        <option value="">{{ $allOptionLabel }}</option>
     @elseif($placeholder)
-        <flux:select.option value="">{{ $placeholder }}</flux:select.option>
+        <option value="">{{ $placeholder }}</option>
     @endif
 
     @foreach($items as $assoc)
-        <flux:select.option value="{{ $assoc->idt_associacao }}">
+        <option
+            value="{{ $assoc->idt_associacao }}"
+            @if(! $wireModel && $fieldName && (string) $selectedValue === (string) $assoc->idt_associacao) selected @endif
+        >
             {{ $assoc->nom_associacao }}
-        </flux:select.option>
+        </option>
     @endforeach
-</flux:select>
+</x-ui.select>

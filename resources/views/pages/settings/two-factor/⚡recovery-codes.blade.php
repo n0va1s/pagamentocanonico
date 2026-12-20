@@ -4,7 +4,8 @@ use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
-new class extends Component {
+new class extends Component
+{
     #[Locked]
     public array $recoveryCodes = [];
 
@@ -46,91 +47,96 @@ new class extends Component {
 }; ?>
 
 <div
-    class="py-6 space-y-6 border shadow-sm rounded-xl border-zinc-200 dark:border-white/10"
+    class="card border border-base-300 bg-base-200/50"
     wire:cloak
     x-data="{ showRecoveryCodes: false }"
 >
-    <div class="px-6 space-y-2">
-        <div class="flex items-center gap-2">
-            <flux:icon.lock-closed variant="outline" class="size-4"/>
-            <flux:heading size="lg" level="3">{{ __('2FA recovery codes') }}</flux:heading>
+    <div class="card-body gap-4 p-4 sm:p-5">
+        <div class="space-y-1">
+            <h4 class="flex items-center gap-2 text-sm font-bold text-base-content">
+                <x-heroicon-o-lock-closed class="size-4 shrink-0" aria-hidden="true" />
+                {{ __('2FA recovery codes') }}
+            </h4>
+            <p class="text-xs text-base-content/70">
+                {{ __('Recovery codes let you regain access if you lose your 2FA device. Store them in a secure password manager.') }}
+            </p>
         </div>
-        <flux:text variant="subtle">
-            {{ __('Recovery codes let you regain access if you lose your 2FA device. Store them in a secure password manager.') }}
-        </flux:text>
-    </div>
 
-    <div class="px-6">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <flux:button
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <button
+                type="button"
                 x-show="!showRecoveryCodes"
-                icon="eye"
-                icon:variant="outline"
-                variant="primary"
                 @click="showRecoveryCodes = true;"
                 aria-expanded="false"
                 aria-controls="recovery-codes-section"
+                class="btn btn-primary min-h-12"
             >
+                <x-heroicon-o-eye class="size-5" aria-hidden="true" />
                 {{ __('View recovery codes') }}
-            </flux:button>
+            </button>
 
-            <flux:button
+            <button
+                type="button"
                 x-show="showRecoveryCodes"
-                icon="eye-slash"
-                icon:variant="outline"
-                variant="primary"
+                x-cloak
                 @click="showRecoveryCodes = false"
                 aria-expanded="true"
                 aria-controls="recovery-codes-section"
+                class="btn btn-outline min-h-12"
             >
+                <x-heroicon-o-eye-slash class="size-5" aria-hidden="true" />
                 {{ __('Hide recovery codes') }}
-            </flux:button>
+            </button>
 
             @if (filled($recoveryCodes))
-                <flux:button
+                <button
+                    type="button"
                     x-show="showRecoveryCodes"
-                    icon="arrow-path"
-                    variant="filled"
+                    x-cloak
                     wire:click="regenerateRecoveryCodes"
+                    class="btn btn-ghost min-h-12"
                 >
+                    <x-heroicon-o-arrow-path class="size-5" aria-hidden="true" />
                     {{ __('Regenerate codes') }}
-                </flux:button>
+                </button>
             @endif
         </div>
 
         <div
             x-show="showRecoveryCodes"
+            x-cloak
             x-transition
             id="recovery-codes-section"
-            class="relative overflow-hidden"
+            class="space-y-3"
             x-bind:aria-hidden="!showRecoveryCodes"
         >
-            <div class="mt-3 space-y-3">
-                @error('recoveryCodes')
-                    <flux:callout variant="danger" icon="x-circle" heading="{{$message}}"/>
-                @enderror
+            @error('recoveryCodes')
+                <div role="alert" class="alert alert-error text-sm">
+                    <x-heroicon-o-x-circle class="size-5 shrink-0" aria-hidden="true" />
+                    <span>{{ $message }}</span>
+                </div>
+            @enderror
 
-                @if (filled($recoveryCodes))
-                    <div
-                        class="grid gap-1 p-4 font-mono text-sm rounded-lg bg-zinc-100 dark:bg-white/5"
-                        role="list"
-                        aria-label="{{ __('Recovery codes') }}"
-                    >
-                        @foreach($recoveryCodes as $code)
-                            <div
-                                role="listitem"
-                                class="select-text"
-                                wire:loading.class="opacity-50 animate-pulse"
-                            >
-                                {{ $code }}
-                            </div>
-                        @endforeach
-                    </div>
-                    <flux:text variant="subtle" class="text-xs">
-                        {{ __('Each recovery code can be used once to access your account and will be removed after use. If you need more, click Regenerate codes above.') }}
-                    </flux:text>
-                @endif
-            </div>
+            @if (filled($recoveryCodes))
+                <div
+                    class="grid grid-cols-1 gap-1.5 rounded-box border border-base-300 bg-base-100 p-4 font-mono text-sm sm:grid-cols-2"
+                    role="list"
+                    aria-label="{{ __('Recovery codes') }}"
+                >
+                    @foreach($recoveryCodes as $code)
+                        <div
+                            role="listitem"
+                            class="select-all text-base-content"
+                            wire:loading.class="opacity-50 animate-pulse"
+                        >
+                            {{ $code }}
+                        </div>
+                    @endforeach
+                </div>
+                <p class="text-xs text-base-content/70">
+                    {{ __('Each recovery code can be used once to access your account and will be removed after use. If you need more, click Regenerate codes above.') }}
+                </p>
+            @endif
         </div>
     </div>
 </div>

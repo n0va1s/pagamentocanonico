@@ -12,7 +12,8 @@ use Livewire\Attributes\Computed;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 
-new class extends Component {
+new class extends Component
+{
     use WithFileUploads;
 
     public ?Membro $membro = null;
@@ -20,26 +21,39 @@ new class extends Component {
     public bool $modoPerfil = false;
 
     // Dados pessoais
-    public ?int $idt_associacao          = null;
-    public string $nom_membro            = '';
-    public string $num_cpf_membro        = '';
-    public string $nom_apelido           = '';
-    public string $eml_membro            = '';
-    public string $tel_membro            = '';
+    public ?int $idt_associacao = null;
+
+    public string $nom_membro = '';
+
+    public string $num_cpf_membro = '';
+
+    public string $nom_apelido = '';
+
+    public string $eml_membro = '';
+
+    public string $tel_membro = '';
 
     // Endereço e localização
-    public string $num_cep               = '';
-    public string $end_logradouro        = '';
-    public string $end_numero            = '';
-    public string $end_complemento       = '';
-    public ?string $num_latitude         = null;
-    public ?string $num_longitude        = null;
-    public $fotoPortao                   = null;
+    public string $num_cep = '';
+
+    public string $end_logradouro = '';
+
+    public string $end_numero = '';
+
+    public string $end_complemento = '';
+
+    public ?string $num_latitude = null;
+
+    public ?string $num_longitude = null;
+
+    public $fotoPortao = null;
+
     public ?string $arq_foto_portao_atual = null;
 
     // Associação
-    public string $tip_associado         = '';
-    public ?string $dat_adesao           = null;
+    public string $tip_associado = '';
+
+    public ?string $dat_adesao = null;
 
     public function mount(?Membro $membro = null, bool $modoPerfil = false): void
     {
@@ -48,29 +62,27 @@ new class extends Component {
 
         if ($this->membro?->exists) {
             $membroAtual = $this->membro;
-            $this->idt_associacao        = $membroAtual->idt_associacao;
-            $this->nom_membro            = $modoPerfil ? Auth::user()->name : $membroAtual->nom_membro;
-            $this->num_cpf_membro        = $membroAtual->num_cpf_membro ?? '';
-            $this->nom_apelido           = $membroAtual->nom_apelido ?? '';
-            $this->eml_membro            = $modoPerfil ? Auth::user()->email : $membroAtual->eml_membro;
-            $this->tel_membro            = $membroAtual->tel_membro ?? '';
-            $this->num_cep               = $membroAtual->num_cep ?? '';
-            $this->end_logradouro        = $membroAtual->end_logradouro ?? '';
-            $this->end_numero            = $membroAtual->end_numero ?? '';
-            $this->end_complemento       = $membroAtual->end_complemento ?? '';
-            $this->num_latitude          = $membroAtual->num_latitude !== null ? (string) $membroAtual->num_latitude : null;
-            $this->num_longitude         = $membroAtual->num_longitude !== null ? (string) $membroAtual->num_longitude : null;
+            $this->idt_associacao = $membroAtual->idt_associacao;
+            $this->nom_membro = $modoPerfil ? Auth::user()->name : $membroAtual->nom_membro;
+            $this->num_cpf_membro = $membroAtual->num_cpf_membro ?? '';
+            $this->nom_apelido = $membroAtual->nom_apelido ?? '';
+            $this->eml_membro = $modoPerfil ? Auth::user()->email : $membroAtual->eml_membro;
+            $this->tel_membro = $membroAtual->tel_membro ?? '';
+            $this->num_cep = $membroAtual->num_cep ?? '';
+            $this->end_logradouro = $membroAtual->end_logradouro ?? '';
+            $this->end_numero = $membroAtual->end_numero ?? '';
+            $this->end_complemento = $membroAtual->end_complemento ?? '';
+            $this->num_latitude = $membroAtual->num_latitude !== null ? (string) $membroAtual->num_latitude : null;
+            $this->num_longitude = $membroAtual->num_longitude !== null ? (string) $membroAtual->num_longitude : null;
             $this->arq_foto_portao_atual = $membroAtual->arq_foto_portao;
-            $this->tip_associado         = $membroAtual->tip_associado->value ?? '';
-            $this->dat_adesao            = $membroAtual->dat_adesao?->format('Y-m-d') ?? ($membroAtual->created_at?->format('Y-m-d') ?? date('Y-m-d'));
-
+            $this->tip_associado = $membroAtual->tip_associado->value ?? '';
+            $this->dat_adesao = $membroAtual->dat_adesao?->format('Y-m-d') ?? ($membroAtual->created_at?->format('Y-m-d') ?? date('Y-m-d'));
         } else {
-            $this->idt_associacao        = auth()->user()->membro?->idt_associacao;
-            $this->tip_associado         = Perfil::MEMBRO->value;
-            $this->dat_adesao            = date('Y-m-d');
+            $this->idt_associacao = auth()->user()->membro?->idt_associacao;
+            $this->tip_associado = Perfil::MEMBRO->value;
+            $this->dat_adesao = date('Y-m-d');
         }
 
-        // Auto-select association if it is empty and only 1 association exists
         if (! $this->modoPerfil && empty($this->idt_associacao)) {
             $firstAssoc = \App\Models\Associacao::first();
             if ($firstAssoc && \App\Models\Associacao::count() === 1) {
@@ -98,7 +110,6 @@ new class extends Component {
             return false;
         }
 
-        // Diretor pode definir/alterar tipo, exceto de um membro que já seja Administrador
         return ! $this->membro?->exists || $this->membro->tip_associado !== Perfil::ADMIN;
     }
 
@@ -134,21 +145,21 @@ new class extends Component {
         }
 
         $regras = [
-            'nom_membro'             => ['required', 'string', 'max:255'],
-            'nom_apelido'            => ['nullable', 'string', 'max:100'],
-            'eml_membro'             => $regrasEmail,
-            'tel_membro'             => ['nullable', 'string', 'max:20', new \App\Rules\Telefone],
-            'num_cep'                => ['nullable', 'string', 'max:10'],
-            'end_logradouro'         => ['nullable', 'string', 'max:150'],
-            'end_numero'             => ['nullable', 'string', 'max:20'],
-            'end_complemento'        => ['nullable', 'string', 'max:150'],
-            'num_latitude'           => $editando
+            'nom_membro' => ['required', 'string', 'max:255'],
+            'nom_apelido' => ['nullable', 'string', 'max:100'],
+            'eml_membro' => $regrasEmail,
+            'tel_membro' => ['nullable', 'string', 'max:20', new \App\Rules\Telefone],
+            'num_cep' => ['nullable', 'string', 'max:10'],
+            'end_logradouro' => ['nullable', 'string', 'max:150'],
+            'end_numero' => ['nullable', 'string', 'max:20'],
+            'end_complemento' => ['nullable', 'string', 'max:150'],
+            'num_latitude' => $editando
                 ? ['nullable', 'required_with:num_longitude', 'numeric', 'between:-90,90']
                 : ['required', 'numeric', 'between:-90,90'],
-            'num_longitude'          => $editando
+            'num_longitude' => $editando
                 ? ['nullable', 'required_with:num_latitude', 'numeric', 'between:-180,180']
                 : ['required', 'numeric', 'between:-180,180'],
-            'fotoPortao'             => $editando
+            'fotoPortao' => $editando
                 ? ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120']
                 : ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ];
@@ -176,29 +187,29 @@ new class extends Component {
     {
         return [
             'idt_associacao.required' => 'A associação é obrigatória.',
-            'idt_associacao.exists'   => 'A associação selecionada é inválida.',
-            'nom_membro.required'    => 'O nome do membro é obrigatório.',
+            'idt_associacao.exists' => 'A associação selecionada é inválida.',
+            'nom_membro.required' => 'O nome do membro é obrigatório.',
             'num_cpf_membro.required' => 'O CPF do membro é obrigatório.',
-            'num_cpf_membro.unique'   => 'Este CPF já está cadastrado.',
-            'num_cpf_membro.max'      => 'O CPF não pode ultrapassar 14 caracteres.',
-            'eml_membro.required'    => 'O e-mail é obrigatório.',
-            'eml_membro.email'       => 'Informe um e-mail válido.',
-            'eml_membro.unique'      => 'Este e-mail já está cadastrado.',
-            'num_latitude.required'      => 'A latitude é obrigatória.',
+            'num_cpf_membro.unique' => 'Este CPF já está cadastrado.',
+            'num_cpf_membro.max' => 'O CPF não pode ultrapassar 14 caracteres.',
+            'eml_membro.required' => 'O e-mail é obrigatório.',
+            'eml_membro.email' => 'Informe um e-mail válido.',
+            'eml_membro.unique' => 'Este e-mail já está cadastrado.',
+            'num_latitude.required' => 'A latitude é obrigatória.',
             'num_latitude.required_with' => 'Informe a latitude junto com a longitude.',
-            'num_latitude.numeric'       => 'A latitude deve ser um número válido.',
-            'num_latitude.between'       => 'A latitude deve estar entre -90 e 90.',
-            'num_longitude.required'      => 'A longitude é obrigatória.',
+            'num_latitude.numeric' => 'A latitude deve ser um número válido.',
+            'num_latitude.between' => 'A latitude deve estar entre -90 e 90.',
+            'num_longitude.required' => 'A longitude é obrigatória.',
             'num_longitude.required_with' => 'Informe a longitude junto com a latitude.',
-            'num_longitude.numeric'       => 'A longitude deve ser um número válido.',
-            'num_longitude.between'       => 'A longitude deve estar entre -180 e 180.',
-            'fotoPortao.required'         => 'A foto do portão é obrigatória.',
-            'fotoPortao.image'            => 'O arquivo deve ser uma imagem válida.',
-            'fotoPortao.mimes'            => 'A foto do portão deve estar no formato JPG, PNG ou WEBP.',
-            'fotoPortao.max'              => 'A foto do portão deve ter no máximo 5MB.',
+            'num_longitude.numeric' => 'A longitude deve ser um número válido.',
+            'num_longitude.between' => 'A longitude deve estar entre -180 e 180.',
+            'fotoPortao.required' => 'A foto do portão é obrigatória.',
+            'fotoPortao.image' => 'O arquivo deve ser uma imagem válida.',
+            'fotoPortao.mimes' => 'A foto do portão deve estar no formato JPG, PNG ou WEBP.',
+            'fotoPortao.max' => 'A foto do portão deve ter no máximo 5MB.',
             'tip_associado.required' => 'O tipo de associação é obrigatório.',
-            'tip_associado.enum'     => 'O tipo de associação selecionado é inválido.',
-            'tip_associado.in'       => 'Você não tem permissão para atribuir o tipo de associação selecionado.',
+            'tip_associado.enum' => 'O tipo de associação selecionado é inválido.',
+            'tip_associado.in' => 'Você não tem permissão para atribuir o tipo de associação selecionado.',
         ];
     }
 
@@ -287,18 +298,18 @@ new class extends Component {
             });
 
             $this->dispatch('profile-updated');
-            \Flux::toast(variant: 'success', text: __('Profile updated.'));
+            $this->dispatch('toast', variant: 'success', message: __('Profile updated.'));
 
             return;
         }
 
         if ($this->membro?->exists) {
             $this->membro->update($dados);
-            \Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+            $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.saved'));
         } else {
-            $dados['ind_aprovado'] = true; // Auto approve manually created members
+            $dados['ind_aprovado'] = true;
             Membro::create($dados);
-            \Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+            $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.saved'));
             $this->redirecionar();
         }
     }
@@ -315,7 +326,7 @@ new class extends Component {
 
         $user->sendEmailVerificationNotification();
 
-        \Flux::toast(text: __('A new verification link has been sent to your email address.'));
+        $this->dispatch('toast', variant: 'info', message: __('A new verification link has been sent to your email address.'));
     }
 
     #[Computed]
@@ -337,171 +348,159 @@ new class extends Component {
 
         return [
             'tiposAssociado' => $podeEditarTipo ? $this->tiposAssociadoPermitidos() : Perfil::cases(),
-            'associacoes'    => \App\Models\Associacao::orderBy('nom_associacao')->get(),
-            'editando'       => $this->membro?->exists ?? false,
+            'associacoes' => \App\Models\Associacao::orderBy('nom_associacao')->get(),
+            'editando' => $this->membro?->exists ?? false,
             'podeEditarDataAdesao' => $this->podeEditarDataAdesao(),
             'podeEditarTipoAssociado' => $podeEditarTipo,
         ];
     }
 }; ?>
 
-<div>
-    <form wire:submit="salvar" class="space-y-6">
-
-        {{-- Bloco 1: Identificação --}}
-        <flux:card class="space-y-5">
-            <div class="pb-3 border-b border-neutral-200 dark:border-neutral-700">
-                <h2 class="text-base font-semibold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                    <flux:icon name="identification" class="size-5 text-blue-600" /> Identificação
+<form wire:submit="salvar" class="space-y-5">
+    {{-- Bloco 1: Identificação --}}
+    <section class="card border border-base-300 bg-base-100">
+        <div class="card-body gap-4 p-4 sm:p-6">
+            <div class="border-b border-base-300 pb-3">
+                <h2 class="flex items-center gap-2 text-base font-bold text-base-content">
+                    <x-heroicon-o-identification class="size-5 text-secondary" aria-hidden="true" />
+                    Identificação
                 </h2>
-                <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <p class="mt-0.5 text-xs text-base-content/70">
                     Dados pessoais de identificação do membro.
                 </p>
             </div>
 
-            {{-- CPF & Nome --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field>
-                    <flux:label required for="num_cpf_membro">CPF</flux:label>
-                    <flux:input
-                        id="num_cpf_membro"
-                        wire:model="num_cpf_membro"
-                        type="text"
-                        autocomplete="off"
-                        :disabled="$editando"
-                    />
-                    <flux:error name="num_cpf_membro" />
-                </flux:field>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
+                    id="num_cpf_membro"
+                    label="CPF"
+                    wire:model="num_cpf_membro"
+                    type="text"
+                    autocomplete="off"
+                    required
+                    :disabled="$editando"
+                />
 
-                <flux:field>
-                    <flux:label required for="nom_membro">Nome</flux:label>
-                    <flux:input
-                        id="nom_membro"
-                        wire:model="nom_membro"
-                        type="text"
-                        autocomplete="off"
-                    />
-                    <flux:error name="nom_membro" />
-                </flux:field>
-            </div>
+                <x-ui.input
+                    id="nom_membro"
+                    label="Nome"
+                    wire:model="nom_membro"
+                    type="text"
+                    autocomplete="off"
+                    required
+                />
 
-            {{-- Apelido --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field class="md:col-span-2">
-                    <flux:label for="nom_apelido">Apelido</flux:label>
-                    <flux:input
+                <div class="md:col-span-2">
+                    <x-ui.input
                         id="nom_apelido"
+                        label="Apelido"
                         wire:model="nom_apelido"
                         type="text"
                         placeholder="Como é conhecido(a)"
                         autocomplete="off"
                     />
-                    <flux:error name="nom_apelido" />
-                </flux:field>
+                </div>
             </div>
-        </flux:card>
+        </div>
+    </section>
 
-        {{-- Bloco 2: Endereço --}}
-        <flux:card class="space-y-5">
-            <div class="pb-3 border-b border-neutral-200 dark:border-neutral-700">
-                <h2 class="text-base font-semibold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                    <flux:icon name="map-pin" class="size-5 text-blue-600" /> Endereço
+    {{-- Bloco 2: Endereço --}}
+    <section class="card border border-base-300 bg-base-100">
+        <div class="card-body gap-4 p-4 sm:p-6">
+            <div class="border-b border-base-300 pb-3">
+                <h2 class="flex items-center gap-2 text-base font-bold text-base-content">
+                    <x-heroicon-o-map-pin class="size-5 text-secondary" aria-hidden="true" />
+                    Endereço
                 </h2>
-                <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <p class="mt-0.5 text-xs text-base-content/70">
                     Localização do imóvel, coordenadas geográficas e foto do portão.
                 </p>
             </div>
 
-            {{-- CEP & Logradouro --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field>
-                    <flux:label for="num_cep">CEP</flux:label>
-                    <flux:input
-                        id="num_cep"
-                        wire:model="num_cep"
-                        type="text"
-                        mask="99999-999"
-                        placeholder="00000-000"
-                        x-on:blur="
-                            let cep = $el.value.replace(/\D/g, '');
-                            if (cep.length === 8) {
-                                fetch(`https://viacep.com.br/ws/${cep}/json/`)
-                                    .then(res => res.json())
-                                    .then(data => {
-                                        if (!data.erro) {
-                                            let address = data.logradouro;
-                                            if (data.bairro) address += ' - ' + data.bairro;
-                                            if (data.localidade) address += ' - ' + data.localidade + '/' + data.uf;
-                                            $wire.set('end_logradouro', address);
-                                        }
-                                    });
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
+                    id="num_cep"
+                    label="CEP"
+                    wire:model="num_cep"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="9"
+                    placeholder="00000-000"
+                    x-data
+                    x-on:input="
+                        let v = $el.value.replace(/\D/g, '').slice(0, 8);
+                        if (v.length > 5) v = v.slice(0, 5) + '-' + v.slice(5);
+                        $el.value = v;
+                        $wire.set('num_cep', v, false);
+                    "
+                    x-on:blur="
+                        let cep = $el.value.replace(/\D/g, '');
+                        if (cep.length === 8) {
+                            fetch(`https://viacep.com.br/ws/${cep}/json/`)
+                                .then(res => res.json())
+                                .then(data => {
+                                    if (!data.erro) {
+                                        let address = data.logradouro || '';
+                                        if (data.bairro) address += ' - ' + data.bairro;
+                                        if (data.localidade) address += ' - ' + data.localidade + '/' + data.uf;
+                                        $wire.set('end_logradouro', address);
+                                    }
+                                })
+                                .catch(() => {});
+                        }
+                    "
+                />
+
+                <x-ui.input
+                    id="end_logradouro"
+                    label="Endereço"
+                    wire:model="end_logradouro"
+                    type="text"
+                    placeholder="Rua, Avenida, etc."
+                />
+
+                <x-ui.input
+                    id="end_numero"
+                    label="Número"
+                    wire:model="end_numero"
+                    type="text"
+                    placeholder="Nº"
+                    x-data
+                    x-on:input="
+                        let val = $el.value;
+                        if (/[a-zA-Z]/.test(val)) {
+                            let numbers = val.replace(/[^0-9]/g, '');
+                            let letters = val.replace(/[^a-zA-Z]/g, '');
+                            $el.value = numbers;
+                            $wire.set('end_numero', numbers);
+
+                            let lotInfo = 'Lote ' + letters.toUpperCase();
+                            let compVal = $wire.get('end_complemento') || '';
+                            if (compVal.trim() === '') {
+                                $wire.set('end_complemento', lotInfo);
+                            } else if (!compVal.includes(lotInfo)) {
+                                $wire.set('end_complemento', compVal.trim() + ' ' + lotInfo);
                             }
-                        "
-                    />
-                    <flux:error name="num_cep" />
-                </flux:field>
+                        } else {
+                            let numbers = val.replace(/[^0-9]/g, '');
+                            $el.value = numbers;
+                            $wire.set('end_numero', numbers);
+                        }
+                    "
+                />
 
-                <flux:field>
-                    <flux:label for="end_logradouro">Endereço</flux:label>
-                    <flux:input
-                        id="end_logradouro"
-                        wire:model="end_logradouro"
-                        type="text"
-                        placeholder="Rua, Avenida, etc."
-                    />
-                    <flux:error name="end_logradouro" />
-                </flux:field>
-            </div>
-
-            {{-- Número & Complemento --}}
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field>
-                    <flux:label for="end_numero">Número</flux:label>
-                    <flux:input
-                        id="end_numero"
-                        wire:model="end_numero"
-                        type="text"
-                        placeholder="Nº"
-                        x-on:input="
-                            let val = $el.value;
-                            if (/[a-zA-Z]/.test(val)) {
-                                let numbers = val.replace(/[^0-9]/g, '');
-                                let letters = val.replace(/[^a-zA-Z]/g, '');
-                                $el.value = numbers;
-                                $wire.set('end_numero', numbers);
-
-                                let lotInfo = 'Lote ' + letters.toUpperCase();
-                                let compVal = $wire.get('end_complemento') || '';
-                                if (compVal.trim() === '') {
-                                    $wire.set('end_complemento', lotInfo);
-                                } else if (!compVal.includes(lotInfo)) {
-                                    $wire.set('end_complemento', compVal.trim() + ' ' + lotInfo);
-                                }
-                            } else {
-                                let numbers = val.replace(/[^0-9]/g, '');
-                                $el.value = numbers;
-                                $wire.set('end_numero', numbers);
-                            }
-                        "
-                    />
-                    <flux:error name="end_numero" />
-                </flux:field>
-
-                <flux:field>
-                    <flux:label for="end_complemento">Complemento</flux:label>
-                    <flux:input
-                        id="end_complemento"
-                        wire:model="end_complemento"
-                        type="text"
-                        placeholder="Apto, Bloco, etc."
-                    />
-                    <flux:error name="end_complemento" />
-                </flux:field>
+                <x-ui.input
+                    id="end_complemento"
+                    label="Complemento"
+                    wire:model="end_complemento"
+                    type="text"
+                    placeholder="Apto, Bloco, etc."
+                />
             </div>
 
             {{-- Coordenadas geográficas (GPS + campos informativos + Google Maps) --}}
             <div
-                class="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 space-y-4 dark:border-neutral-700 dark:bg-zinc-800/30"
+                class="space-y-4 rounded-box border border-base-300 bg-base-200/60 p-4"
                 x-data="{
                     carregandoGps: false,
                     erroGps: '',
@@ -549,7 +548,6 @@ new class extends Component {
                                     $wire.set('num_longitude', pos.coords.longitude.toFixed(7));
                                 }
 
-                                // Lock de GPS real (<= 10 metros): encerra imediatamente
                                 if (precisao <= 10) {
                                     this.pararCaptura();
                                 }
@@ -573,7 +571,6 @@ new class extends Component {
                             { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
                         );
 
-                        // Refina o sinal por até 10 segundos, ficando com a leitura mais precisa
                         this.timerId = setTimeout(() => {
                             this.pararCaptura();
                             if (!recebeuAlguma) {
@@ -584,114 +581,91 @@ new class extends Component {
                 }"
                 x-on:livewire:navigating.window="pararCaptura()"
             >
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div>
-                        <h3 class="text-sm font-semibold text-neutral-800 dark:text-neutral-100">
-                            Coordenadas geográficas
-                        </h3>
-                        <p class="text-xs text-neutral-500 dark:text-neutral-400">
-                            Clique no botão abaixo para capturar automaticamente a latitude e longitude do portão.
-                        </p>
+                <div>
+                    <h3 class="text-sm font-bold text-base-content">Coordenadas geográficas</h3>
+                    <p class="mt-0.5 text-xs text-base-content/70">
+                        Clique no botão abaixo para capturar automaticamente a latitude e longitude do portão.
+                    </p>
+                </div>
+
+                <div class="flex flex-col gap-3 md:flex-row md:items-end">
+                    <button
+                        type="button"
+                        x-on:click="capturarLocalizacao()"
+                        x-bind:disabled="carregandoGps"
+                        class="btn btn-primary min-h-12 w-full shrink-0 md:w-auto"
+                    >
+                        <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                        <span x-show="!carregandoGps">Usar minha localização atual</span>
+                        <span x-show="carregandoGps" x-cloak>Refinando GPS...</span>
+                    </button>
+
+                    <div class="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2">
+                        <x-ui.input
+                            id="num_latitude"
+                            label="Latitude"
+                            wire:model="num_latitude"
+                            type="text"
+                            placeholder="Não capturada"
+                            :required="! $editando"
+                            disabled
+                            aria-readonly="true"
+                        />
+                        <x-ui.input
+                            id="num_longitude"
+                            label="Longitude"
+                            wire:model="num_longitude"
+                            type="text"
+                            placeholder="Não capturada"
+                            :required="! $editando"
+                            disabled
+                            aria-readonly="true"
+                        />
                     </div>
                 </div>
 
-                {{-- Botão GPS na frente + Latitude & Longitude bloqueados (informativos) --}}
-                <div class="flex flex-col md:flex-row md:items-end gap-3">
-                    <div class="shrink-0">
-                        <flux:button
-                            type="button"
-                            variant="primary"
-                            icon="map-pin"
-                            x-on:click="capturarLocalizacao()"
-                            x-bind:disabled="carregandoGps"
-                            class="w-full md:w-auto"
-                        >
-                            <span x-show="!carregandoGps">Usar minha localização atual</span>
-                            <span x-show="carregandoGps" style="display: none;">Refinando GPS...</span>
-                        </flux:button>
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                        <flux:field>
-                            <flux:label :required="!$editando" for="num_latitude">Latitude</flux:label>
-                            <flux:input
-                                id="num_latitude"
-                                wire:model="num_latitude"
-                                type="text"
-                                placeholder="Não capturada"
-                                disabled
-                                aria-readonly="true"
-                            />
-                        </flux:field>
-
-                        <flux:field>
-                            <flux:label :required="!$editando" for="num_longitude">Longitude</flux:label>
-                            <flux:input
-                                id="num_longitude"
-                                wire:model="num_longitude"
-                                type="text"
-                                placeholder="Não capturada"
-                                disabled
-                                aria-readonly="true"
-                            />
-                        </flux:field>
-                    </div>
-                </div>
-
-                {{-- Ação: Ver no Google Maps --}}
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                     @if(filled($num_latitude) && filled($num_longitude))
-                        <flux:button
-                            size="sm"
-                            variant="outline"
-                            icon="arrow-top-right-on-square"
+                        <a
                             href="https://www.google.com/maps?q={{ urlencode(str_replace(',', '.', trim($num_latitude))) }},{{ urlencode(str_replace(',', '.', trim($num_longitude))) }}"
                             target="_blank"
                             rel="noopener noreferrer"
                             title="Abrir coordenadas no Google Maps"
+                            class="btn btn-outline btn-sm min-h-10"
                         >
+                            <x-heroicon-o-arrow-top-right-on-square class="size-4" aria-hidden="true" />
                             Ver no Google Maps
-                        </flux:button>
+                        </a>
                     @else
-                        <flux:button
+                        <button
                             type="button"
-                            size="sm"
-                            variant="outline"
-                            icon="arrow-top-right-on-square"
                             disabled
                             title="Capture a localização para abrir no Google Maps"
+                            class="btn btn-outline btn-sm min-h-10"
                         >
+                            <x-heroicon-o-arrow-top-right-on-square class="size-4" aria-hidden="true" />
                             Ver no Google Maps
-                        </flux:button>
+                        </button>
                     @endif
 
-                    <span class="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <span class="text-xs text-base-content/60">
                         Campos preenchidos automaticamente via GPS.
                     </span>
                 </div>
 
-                @if($errors->has('num_latitude') || $errors->has('num_longitude'))
-                    <div class="space-y-1">
-                        <flux:error name="num_latitude" />
-                        <flux:error name="num_longitude" />
-                    </div>
-                @endif
-
-                {{-- Feedback de precisão do GPS --}}
                 <div
                     x-show="carregandoGps"
-                    style="display: none;"
-                    class="flex items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-300"
+                    x-cloak
+                    role="status"
+                    class="alert alert-info py-2.5 text-xs"
                 >
-                    <span class="flex items-center gap-1.5">
-                        <flux:icon name="arrow-path" class="size-3.5 animate-spin" />
-                        <span x-text="precisaoMetros !== null ? `Refinando sinal de GPS... melhor leitura atual: ±${precisaoMetros} m` : 'Buscando sinal de GPS de alta precisão...'"></span>
-                    </span>
+                    <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+                    <span x-text="precisaoMetros !== null ? `Refinando sinal de GPS... melhor leitura atual: ±${precisaoMetros} m` : 'Buscando sinal de GPS de alta precisão...'"></span>
                     <button
                         type="button"
                         x-show="precisaoMetros !== null"
                         x-on:click="pararCaptura()"
-                        class="font-semibold underline hover:no-underline"
+                        class="link font-semibold"
                     >
                         Usar esta leitura
                     </button>
@@ -699,196 +673,212 @@ new class extends Component {
 
                 <div
                     x-show="!carregandoGps && precisaoMetros !== null && precisaoMetros <= 20"
-                    style="display: none;"
-                    class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
+                    x-cloak
+                    role="status"
+                    class="alert alert-success py-2.5 text-xs"
                 >
-                    Localização capturada com alta precisão (<strong x-text="`±${precisaoMetros} m`"></strong>). Confira no botão <strong>Ver no Google Maps</strong>.
+                    <span>
+                        Localização capturada com alta precisão (<strong x-text="`±${precisaoMetros} m`"></strong>). Confira no botão <strong>Ver no Google Maps</strong>.
+                    </span>
                 </div>
 
                 <div
                     x-show="!carregandoGps && precisaoMetros !== null && precisaoMetros > 20 && precisaoMetros <= 60"
-                    style="display: none;"
-                    class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300"
+                    x-cloak
+                    role="status"
+                    class="alert alert-warning py-2.5 text-xs"
                 >
-                    Localização capturada com precisão moderada (<strong x-text="`±${precisaoMetros} m`"></strong>). Confira no Google Maps ou tente capturar novamente ao ar livre.
+                    <span>
+                        Localização capturada com precisão moderada (<strong x-text="`±${precisaoMetros} m`"></strong>). Confira no Google Maps ou tente capturar novamente ao ar livre.
+                    </span>
                 </div>
 
                 <div
                     x-show="!carregandoGps && precisaoMetros !== null && precisaoMetros > 60"
-                    style="display: none;"
-                    class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                    x-cloak
+                    role="status"
+                    class="alert alert-warning py-2.5 text-xs"
                 >
-                    Precisão baixa (<strong x-text="`±${precisaoMetros} m`"></strong>). Computadores sem GPS estimam a posição por Wi-Fi/IP e podem ficar distantes do ponto exato. Para máxima precisão, capture pelo <strong>celular em frente ao portão com o GPS ligado</strong>.
+                    <span>
+                        Precisão baixa (<strong x-text="`±${precisaoMetros} m`"></strong>). Computadores sem GPS estimam a posição por Wi-Fi/IP e podem ficar distantes do ponto exato. Para máxima precisão, capture pelo <strong>celular em frente ao portão com o GPS ligado</strong>.
+                    </span>
                 </div>
 
                 <div
                     x-show="erroGps"
-                    style="display: none;"
+                    x-cloak
                     role="alert"
-                    class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300"
+                    class="alert alert-error py-2.5 text-xs"
                     x-text="erroGps"
                 ></div>
             </div>
 
             {{-- Foto do Portão --}}
-            <flux:field>
-                <flux:label :required="!$editando" for="fotoPortao">Foto do portão</flux:label>
-                <flux:input
+            <div class="space-y-2">
+                <x-ui.input
                     id="fotoPortao"
                     type="file"
+                    label="Foto do portão"
                     wire:model="fotoPortao"
                     accept="image/jpeg,image/png,image/webp"
+                    :required="! $editando && ! $arq_foto_portao_atual"
+                    :hint="'Formatos aceitos: JPG, PNG ou WEBP (máx. 5MB).'.($editando && $arq_foto_portao_atual ? ' Envie uma nova imagem apenas se desejar substituir a foto atual.' : '')"
                 />
-                <p class="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                    Formatos aceitos: JPG, PNG ou WEBP (máx. 5MB).
-                    @if($editando && $arq_foto_portao_atual)
-                        Envie uma nova imagem apenas se desejar substituir a foto atual.
-                    @endif
-                </p>
-                <div wire:loading wire:target="fotoPortao" class="mt-1 flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400">
-                    <flux:icon name="arrow-path" class="size-3.5 animate-spin" />
+
+                <div wire:loading wire:target="fotoPortao" class="flex items-center gap-2 text-xs text-info">
+                    <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
                     Carregando pré-visualização da foto...
                 </div>
-                <flux:error name="fotoPortao" />
 
                 @if($fotoPortao && method_exists($fotoPortao, 'isPreviewable') && $fotoPortao->isPreviewable())
-                    <div class="mt-3">
-                        <p class="text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1.5">Pré-visualização da nova foto:</p>
+                    <div class="pt-1">
+                        <p class="mb-1.5 text-xs font-medium text-base-content/70">Pré-visualização da nova foto:</p>
                         <img
                             src="{{ $fotoPortao->temporaryUrl() }}"
                             alt="Pré-visualização da foto do portão"
-                            class="h-44 w-full max-w-sm rounded-lg border border-neutral-200 object-cover dark:border-neutral-700"
+                            class="h-44 w-full max-w-sm rounded-box border border-base-300 object-cover"
                         />
                     </div>
                 @elseif($arq_foto_portao_atual)
-                    <div class="mt-3">
-                        <p class="text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1.5">Foto atual do portão:</p>
+                    <div class="pt-1">
+                        <p class="mb-1.5 text-xs font-medium text-base-content/70">Foto atual do portão:</p>
                         <a href="{{ Storage::disk('public')->url($arq_foto_portao_atual) }}" target="_blank" rel="noopener noreferrer" class="inline-block">
                             <img
                                 src="{{ Storage::disk('public')->url($arq_foto_portao_atual) }}"
                                 alt="Foto atual do portão de {{ $nom_membro ?: 'membro' }}"
-                                class="h-44 w-full max-w-sm rounded-lg border border-neutral-200 object-cover transition hover:opacity-90 dark:border-neutral-700"
+                                class="h-44 w-full max-w-sm rounded-box border border-base-300 object-cover transition hover:opacity-90"
                             />
                         </a>
                     </div>
                 @endif
-            </flux:field>
-        </flux:card>
+            </div>
+        </div>
+    </section>
 
-        {{-- Bloco 3: Contatos --}}
-        <flux:card class="space-y-5">
-            <div class="pb-3 border-b border-neutral-200 dark:border-neutral-700">
-                <h2 class="text-base font-semibold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                    <flux:icon name="phone" class="size-5 text-blue-600" /> Contatos
+    {{-- Bloco 3: Contatos --}}
+    <section class="card border border-base-300 bg-base-100">
+        <div class="card-body gap-4 p-4 sm:p-6">
+            <div class="border-b border-base-300 pb-3">
+                <h2 class="flex items-center gap-2 text-base font-bold text-base-content">
+                    <x-heroicon-o-phone class="size-5 text-secondary" aria-hidden="true" />
+                    Contatos
                 </h2>
-                <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <p class="mt-0.5 text-xs text-base-content/70">
                     Canais de comunicação para contato e notificações.
                 </p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field>
-                    <flux:label for="tel_membro">Celular</flux:label>
-                    <flux:input
-                        id="tel_membro"
-                        wire:model="tel_membro"
-                        type="text"
-                        mask="(99) 99999-9999"
-                        placeholder="(61) 99999-9999"
-                    />
-                    <flux:error name="tel_membro" />
-                </flux:field>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
+                    id="tel_membro"
+                    label="Celular"
+                    wire:model="tel_membro"
+                    type="tel"
+                    inputmode="tel"
+                    maxlength="15"
+                    placeholder="(61) 99999-9999"
+                    x-data
+                    x-on:input="
+                        let v = $el.value.replace(/\D/g, '').slice(0, 11);
+                        if (v.length > 6) v = v.replace(/^(\d{2})(\d{5})(\d{0,4}).*/, '($1) $2-$3');
+                        else if (v.length > 2) v = v.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
+                        else if (v.length > 0) v = '(' + v;
+                        $el.value = v;
+                        $wire.set('tel_membro', v, false);
+                    "
+                />
 
-                <flux:field>
-                    <flux:label required for="eml_membro">E-mail</flux:label>
-                    <flux:input
+                <div>
+                    <x-ui.input
                         id="eml_membro"
+                        label="E-mail"
                         type="email"
                         wire:model="eml_membro"
                         autocomplete="off"
+                        required
                     />
-                    <flux:error name="eml_membro" />
 
                     @if ($this->hasUnverifiedEmail)
-                        <flux:text class="mt-3 text-xs">
+                        <p class="mt-2 text-xs text-warning">
                             {{ __('Your email address is unverified.') }}
-
-                            <flux:link class="text-xs cursor-pointer" wire:click.prevent="resendVerificationNotification">
+                            <button
+                                type="button"
+                                wire:click.prevent="resendVerificationNotification"
+                                class="link link-hover font-semibold"
+                            >
                                 {{ __('Click here to re-send the verification email.') }}
-                            </flux:link>
-                        </flux:text>
+                            </button>
+                        </p>
                     @endif
-                </flux:field>
+                </div>
             </div>
-        </flux:card>
+        </div>
+    </section>
 
-        {{-- Bloco 4: Associação --}}
-        <flux:card class="space-y-5">
-            <div class="pb-3 border-b border-neutral-200 dark:border-neutral-700">
-                <h2 class="text-base font-semibold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                    <flux:icon name="building-office-2" class="size-5 text-blue-600" /> Associação
+    {{-- Bloco 4: Associação --}}
+    <section class="card border border-base-300 bg-base-100">
+        <div class="card-body gap-4 p-4 sm:p-6">
+            <div class="border-b border-base-300 pb-3">
+                <h2 class="flex items-center gap-2 text-base font-bold text-base-content">
+                    <x-heroicon-o-building-office-2 class="size-5 text-secondary" aria-hidden="true" />
+                    Associação
                 </h2>
-                <p class="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+                <p class="mt-0.5 text-xs text-base-content/70">
                     Vínculo, perfil e data de filiação do membro.
                 </p>
             </div>
 
             @if($editando || auth()->user()->isAdmin())
-                <flux:field>
-                    <flux:label :required="!$editando" for="idt_associacao">Associação</flux:label>
-                    <x-select-associacao id="idt_associacao" wire:model="idt_associacao" placeholder="Selecione..." :disabled="$editando" />
-                    <flux:error name="idt_associacao" />
-                </flux:field>
+                <x-select-associacao
+                    id="idt_associacao"
+                    label="Associação"
+                    wire:model="idt_associacao"
+                    placeholder="Selecione..."
+                    :required="! $editando"
+                    :disabled="$editando"
+                />
             @endif
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:field>
-                    <flux:label :required="$podeEditarTipoAssociado" for="tip_associado">Tipo de associação</flux:label>
-                    <flux:select id="tip_associado" wire:model="tip_associado" :disabled="!$podeEditarTipoAssociado">
-                        <flux:select.option value="">Selecione...</flux:select.option>
-                        @foreach ($tiposAssociado as $tipo)
-                            <flux:select.option value="{{ $tipo->value }}">
-                                {{ $tipo->label() }}
-                            </flux:select.option>
-                        @endforeach
-                    </flux:select>
-                    <flux:error name="tip_associado" />
-                </flux:field>
-
-                <flux:field>
-                    <flux:label for="dat_adesao">Data de Adesão / Filiação</flux:label>
-                    <flux:input
-                        id="dat_adesao"
-                        type="date"
-                        wire:model="dat_adesao"
-                        :disabled="!$podeEditarDataAdesao"
-                    />
-                    <flux:error name="dat_adesao" />
-                </flux:field>
-            </div>
-        </flux:card>
-
-
-
-        {{-- Ações --}}
-        <div class="flex items-center {{ $modoPerfil ? 'justify-start' : 'justify-end' }} gap-3">
-            @unless($modoPerfil)
-                <flux:button
-                    type="button"
-                    variant="ghost"
-                    wire:click="redirecionar"
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.select
+                    id="tip_associado"
+                    label="Tipo de associação"
+                    wire:model="tip_associado"
+                    placeholder="Selecione..."
+                    :required="$podeEditarTipoAssociado"
+                    :disabled="! $podeEditarTipoAssociado"
                 >
-                    Cancelar
-                </flux:button>
-            @endunless
+                    @foreach ($tiposAssociado as $tipo)
+                        <option value="{{ $tipo->value }}">{{ $tipo->label() }}</option>
+                    @endforeach
+                </x-ui.select>
 
-            <flux:button type="submit" variant="primary" wire:loading.attr="disabled" data-test="update-profile-button">
-                <span wire:loading.remove>
-                    Salvar
-                </span>
-                <span wire:loading>Salvando...</span>
-            </flux:button>
+                <x-ui.input
+                    id="dat_adesao"
+                    label="Data de Adesão / Filiação"
+                    type="date"
+                    wire:model="dat_adesao"
+                    :disabled="! $podeEditarDataAdesao"
+                />
+            </div>
         </div>
+    </section>
 
-    </form>
-</div>
+    <div class="flex flex-col-reverse gap-2 sm:flex-row sm:items-center {{ $modoPerfil ? 'sm:justify-start' : 'sm:justify-end' }}">
+        @unless($modoPerfil)
+            <button type="button" wire:click="redirecionar" class="btn btn-ghost min-h-12">
+                Cancelar
+            </button>
+        @endunless
+
+        <button
+            type="submit"
+            wire:loading.attr="disabled"
+            data-test="update-profile-button"
+            class="btn btn-primary min-h-12"
+        >
+            <span wire:loading.remove wire:target="salvar">Salvar</span>
+            <span wire:loading wire:target="salvar">Salvando...</span>
+        </button>
+    </div>
+</form>

@@ -4,19 +4,24 @@ use App\Enums\Perfil;
 use App\Models\Membro;
 use App\Models\Ofx;
 use App\Models\Resumo;
-
+use Livewire\Attributes\Title;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
-use Livewire\Attributes\Title;
 
-new #[Title('Membros')] class extends Component {
+new #[Title('Membros')] class extends Component
+{
     use WithPagination;
 
-    public string $busca        = '';
+    public string $busca = '';
+
     public string $tip_associado = '';
+
     public string $selectedAssociacaoId = '';
+
     public ?string $fotoModalUrl = null;
+
     public ?string $fotoModalNome = null;
+
     public ?string $fotoModalMapa = null;
 
     public function updatedBusca(): void
@@ -39,7 +44,7 @@ new #[Title('Membros')] class extends Component {
         $membro = Membro::findOrFail($id);
         $membro->delete();
 
-        \Flux::toast(variant: 'success', text: __('messages.alerts.success.deleted'));
+        $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.deleted'));
     }
 
     public function abrirFotoPortao(int $id): void
@@ -56,16 +61,11 @@ new #[Title('Membros')] class extends Component {
         $latestOfx = Ofx::latest()->first();
 
         $membros = Membro::query()
-            ->when($this->busca, fn ($q) =>
-                $q->where(fn($sub) => $sub->where('nom_membro', 'like', "%{$this->busca}%")
-                  ->orWhere('eml_membro', 'like', "%{$this->busca}%"))
+            ->when($this->busca, fn ($q) => $q->where(fn ($sub) => $sub->where('nom_membro', 'like', "%{$this->busca}%")
+                ->orWhere('eml_membro', 'like', "%{$this->busca}%"))
             )
-            ->when($this->tip_associado, fn ($q) =>
-                $q->where('tip_associado', $this->tip_associado)
-            )
-            ->when(auth()->user()->isAdmin() && $this->selectedAssociacaoId, fn ($q) =>
-                $q->where('idt_associacao', $this->selectedAssociacaoId)
-            )
+            ->when($this->tip_associado, fn ($q) => $q->where('tip_associado', $this->tip_associado))
+            ->when(auth()->user()->isAdmin() && $this->selectedAssociacaoId, fn ($q) => $q->where('idt_associacao', $this->selectedAssociacaoId))
             ->with('associacao')
             ->orderBy('nom_membro')
             ->paginate(15);
@@ -78,258 +78,254 @@ new #[Title('Membros')] class extends Component {
                     ->where('ind_pago', false)
                     ->exists();
             }
+
             return $m;
         });
 
         return [
-            'membros'        => $membros,
+            'membros' => $membros,
             'tiposAssociado' => Perfil::cases(),
-            'associacoes'    => auth()->user()->isAdmin() ? \App\Models\Associacao::orderBy('nom_associacao')->get() : collect(),
+            'associacoes' => auth()->user()->isAdmin() ? \App\Models\Associacao::orderBy('nom_associacao')->get() : collect(),
         ];
     }
 }; ?>
 
-<div class="space-y-6 p-6 max-w-7xl mx-auto" x-data="{ showFilters: false }" x-on:open-wa-link.window="window.open($event.detail.url, '_blank')">
-
-    {{-- Cabeçalho --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                <flux:icon name="users" class="size-6 text-blue-600" /> Membros
-            </h1>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-                Gerencie os membros cadastrados na associação, visualize seus status de pagamento e execute ações.
-            </p>
-        </div>
-        <div class="flex items-center gap-2 self-start sm:self-auto">
-            <flux:button variant="primary" icon="plus" :href="route('membros.create')" wire:navigate>
-                Novo membro
-            </flux:button>
-        </div>
-    </div>
-
-    {{-- Filtros --}}
-    <div>
-        <div class="flex gap-4 mb-4">
-            <button @click="showFilters = !showFilters" class="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 transition-colors">
-                <flux:icon name="funnel" class="size-4" />
-                <span x-text="showFilters ? 'Ocultar Filtros' : 'Mostrar Filtros'">Mostrar Filtros</span>
+<div
+    class="mx-auto w-full max-w-7xl space-y-5 p-4 sm:space-y-6 sm:p-6"
+    x-data="{ showFilters: false }"
+    x-on:open-wa-link.window="window.open($event.detail.url, '_blank')"
+>
+    <x-ui.page-header
+        eyebrow="Cadastros"
+        title="Membros"
+        subtitle="Gerencie os membros cadastrados na associação, visualize seus status de pagamento e execute ações."
+        icon="users"
+    >
+        <x-slot:actions>
+            <button
+                type="button"
+                @click="showFilters = !showFilters"
+                :aria-expanded="showFilters.toString()"
+                aria-controls="membros-filtros"
+                class="btn btn-outline min-h-12"
+                :class="showFilters ? 'btn-active' : ''"
+            >
+                <x-heroicon-o-funnel class="size-5" aria-hidden="true" />
+                <span x-text="showFilters ? 'Ocultar filtros' : 'Filtros'">Filtros</span>
             </button>
-        </div>
-        
-        <div x-show="showFilters" style="display: none;">
-            <flux:card class="flex flex-col sm:flex-row gap-3">
-                <div class="flex-1">
-                    <flux:input
-                         wire:model.live.debounce.300ms="busca"
-                         placeholder="Buscar por nome ou e-mail..."
-                         icon="magnifying-glass"
-                         clearable
-                         aria-label="Buscar membros"
+            <a href="{{ route('membros.create') }}" wire:navigate class="btn btn-primary min-h-12">
+                <x-heroicon-o-plus class="size-5" aria-hidden="true" />
+                Novo membro
+            </a>
+        </x-slot:actions>
+    </x-ui.page-header>
+
+    <section
+        id="membros-filtros"
+        x-show="showFilters"
+        x-cloak
+        x-transition
+        aria-label="Filtros de membros"
+        class="card border border-base-300 bg-base-100"
+    >
+        <div class="card-body p-4 sm:p-5">
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div class="{{ auth()->user()->isAdmin() ? '' : 'md:col-span-2' }}">
+                    <x-ui.input
+                        wire:model.live.debounce.300ms="busca"
+                        placeholder="Buscar por nome ou e-mail..."
+                        icon="magnifying-glass"
+                        aria-label="Buscar membros"
                     />
                 </div>
+
                 @if(auth()->user()->isAdmin())
-                    <div class="sm:w-60">
-                        <x-select-associacao wire:model.live="selectedAssociacaoId" aria-label="Associação" :show-all-option="true" />
-                    </div>
+                    <x-select-associacao
+                        wire:model.live="selectedAssociacaoId"
+                        aria-label="Associação"
+                        :show-all-option="true"
+                    />
                 @endif
-                <div class="sm:w-52">
-                    <flux:select wire:model.live="tip_associado" aria-label="Tipo de associado">
-                        <flux:select.option value="">Todos os tipos</flux:select.option>
-                        @foreach ($tiposAssociado as $tipo)
-                            <flux:select.option value="{{ $tipo->value }}">
-                                {{ $tipo->label() }}
-                            </flux:select.option>
-                        @endforeach
-                    </flux:select>
-                </div>
-            </flux:card>
+
+                <x-ui.select wire:model.live="tip_associado" aria-label="Tipo de associado">
+                    <option value="">Todos os tipos</option>
+                    @foreach ($tiposAssociado as $tipo)
+                        <option value="{{ $tipo->value }}">{{ $tipo->label() }}</option>
+                    @endforeach
+                </x-ui.select>
+            </div>
         </div>
-    </div>
+    </section>
 
-    {{-- Lista/Cards --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         @forelse ($membros as $membro)
-            <flux:card class="flex flex-col justify-between p-5 space-y-4" wire:key="membro-{{ $membro->idt_membro }}">
-                <div class="space-y-3">
-                    {{-- Cabeçalho: Iniciais + Nome e Endereço --}}
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="flex items-center gap-3">
-                            <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-600 dark:bg-blue-900/30 dark:text-blue-400">
-                                {{ strtoupper(substr($membro->nom_membro, 0, 1)) }}
+            <article wire:key="membro-{{ $membro->idt_membro }}" class="card border border-base-300 bg-base-100">
+                <div class="card-body justify-between gap-4 p-4 sm:p-5">
+                    <div class="space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex min-w-0 items-center gap-3">
+                                <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-info/15 text-sm font-bold text-info">
+                                    {{ strtoupper(substr($membro->nom_membro, 0, 1)) }}
+                                </span>
+                                <div class="min-w-0">
+                                    <h2 class="truncate text-base font-bold text-base-content" title="{{ $membro->nom_membro }}">
+                                        {{ $membro->nom_membro }}
+                                    </h2>
+                                    <p class="truncate text-xs text-base-content/70" title="{{ $membro->end_logradouro }}">
+                                        {{ $membro->end_logradouro ?: 'Sem endereço cadastrado' }}
+                                    </p>
+                                </div>
                             </div>
-                            <div class="overflow-hidden">
-                                <h3 class="font-bold text-base text-neutral-800 dark:text-neutral-200 truncate" title="{{ $membro->nom_membro }}">
-                                    {{ $membro->nom_membro }}
-                                </h3>
-                                <p class="text-xs text-neutral-500 dark:text-neutral-400 truncate" title="{{ $membro->end_logradouro }}">
-                                    {{ $membro->end_logradouro ?: 'Sem endereço cadastrado' }}
-                                </p>
-                            </div>
-                        </div>
-                        <div class="flex-shrink-0">
-                            <flux:badge size="sm" class="uppercase">
+                            <span class="badge badge-neutral badge-outline badge-xs shrink-0 uppercase">
                                 {{ $membro->tip_associado->label() }}
-                            </flux:badge>
-                        </div>
-                    </div>
-
-                    {{-- Detalhes/Metadata --}}
-                    <div class="pt-2 border-t border-neutral-100 dark:border-neutral-800/60 space-y-2 text-xs">
-                        {{-- Chave OFX status --}}
-                        <div class="flex justify-between items-center">
-                            <span class="text-neutral-400 dark:text-neutral-500">CPF:</span>
-                            <span class="font-medium text-neutral-700 dark:text-neutral-300">
-                                {{ $membro->num_cpf_membro }}
                             </span>
                         </div>
 
-                        @if(auth()->user()->isAdmin())
-                            <div class="flex justify-between items-center gap-2">
-                                <span class="text-neutral-400 dark:text-neutral-500">Associação:</span>
-                                <span class="font-medium text-neutral-700 dark:text-neutral-300 truncate max-w-[180px]">
-                                    {{ $membro->associacao?->nom_associacao ?? 'Sem Associação' }}
-                                </span>
+                        <div class="space-y-2 border-t border-base-300 pt-3 text-xs">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-base-content/60">CPF</span>
+                                <span class="font-medium tabular-nums text-base-content">{{ $membro->num_cpf_membro }}</span>
                             </div>
-                        @endif
 
-                        {{-- Contatos --}}
-                        <div class="space-y-1.5 pt-1 text-neutral-600 dark:text-neutral-400">
-                            @if($membro->eml_membro)
-                                <div class="flex items-center gap-2 truncate">
-                                    <flux:icon name="envelope" class="size-3.5 text-neutral-400 flex-shrink-0" />
-                                    <span class="truncate" title="{{ $membro->eml_membro }}">{{ $membro->eml_membro }}</span>
+                            @if(auth()->user()->isAdmin())
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-base-content/60">Associação</span>
+                                    <span class="max-w-[180px] truncate font-medium text-base-content">
+                                        {{ $membro->associacao?->nom_associacao ?? 'Sem Associação' }}
+                                    </span>
                                 </div>
                             @endif
-                            @if($membro->tel_membro)
-                                <div class="flex items-center gap-2">
-                                    <flux:icon name="phone" class="size-3.5 text-neutral-400 flex-shrink-0" />
-                                    <span>{{ $membro->tel_membro }}</span>
-                                </div>
-                            @endif
-                            @if($membro->des_telegram_chat_id)
-                                <div class="flex items-center gap-2">
-                                    <flux:icon name="paper-airplane" class="size-3.5 text-neutral-400 flex-shrink-0" />
-                                    <span>{{ $membro->des_telegram_chat_id }}</span>
-                                </div>
-                            @endif
-                            @if($membro->urlMapa())
-                                <div class="flex items-center gap-2">
-                                    <flux:icon name="map-pin" class="size-3.5 text-blue-500 flex-shrink-0" />
-                                    <a
-                                        href="{{ $membro->urlMapa() }}"
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        class="text-blue-600 hover:underline dark:text-blue-400 font-medium"
+
+                            <div class="space-y-1.5 pt-1 text-base-content/80">
+                                @if($membro->eml_membro)
+                                    <div class="flex items-center gap-2">
+                                        <x-heroicon-o-envelope class="size-4 shrink-0 text-base-content/50" aria-hidden="true" />
+                                        <span class="truncate" title="{{ $membro->eml_membro }}">{{ $membro->eml_membro }}</span>
+                                    </div>
+                                @endif
+                                @if($membro->tel_membro)
+                                    <div class="flex items-center gap-2">
+                                        <x-heroicon-o-phone class="size-4 shrink-0 text-base-content/50" aria-hidden="true" />
+                                        <span>{{ $membro->tel_membro }}</span>
+                                    </div>
+                                @endif
+                                @if($membro->des_telegram_chat_id)
+                                    <div class="flex items-center gap-2">
+                                        <x-heroicon-o-paper-airplane class="size-4 shrink-0 text-base-content/50" aria-hidden="true" />
+                                        <span>{{ $membro->des_telegram_chat_id }}</span>
+                                    </div>
+                                @endif
+                                @if($membro->urlMapa())
+                                    <div class="flex items-center gap-2">
+                                        <x-heroicon-o-map-pin class="size-4 shrink-0 text-info" aria-hidden="true" />
+                                        <a
+                                            href="{{ $membro->urlMapa() }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            class="link link-hover link-info font-medium"
+                                        >
+                                            Ver no mapa ({{ number_format((float) $membro->num_latitude, 5, '.', '') }}, {{ number_format((float) $membro->num_longitude, 5, '.', '') }})
+                                        </a>
+                                    </div>
+                                @endif
+                            </div>
+
+                            @if($membro->urlFotoPortao())
+                                <div class="pt-2">
+                                    <button
+                                        type="button"
+                                        wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
+                                        class="group relative block w-full overflow-hidden rounded-lg border border-base-300"
+                                        aria-label="Ampliar foto do portão de {{ $membro->nom_membro }}"
                                     >
-                                        Ver no mapa ({{ number_format((float) $membro->num_latitude, 5, '.', '') }}, {{ number_format((float) $membro->num_longitude, 5, '.', '') }})
-                                    </a>
+                                        <img
+                                            src="{{ $membro->urlFotoPortao() }}"
+                                            alt="Foto do portão de {{ $membro->nom_membro }}"
+                                            loading="lazy"
+                                            class="h-32 w-full object-cover transition duration-200 group-hover:scale-105"
+                                        />
+                                        <span class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded bg-neutral/80 px-2 py-0.5 text-[11px] font-medium text-neutral-content">
+                                            <x-heroicon-o-photo class="size-3.5" aria-hidden="true" /> Foto do portão
+                                        </span>
+                                    </button>
                                 </div>
                             @endif
                         </div>
+                    </div>
 
-                        @if($membro->urlFotoPortao())
-                            <div class="pt-2">
-                                <button
-                                    type="button"
-                                    wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
-                                    class="group relative block w-full overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                                    aria-label="Ampliar foto do portão de {{ $membro->nom_membro }}"
-                                >
-                                    <img
-                                        src="{{ $membro->urlFotoPortao() }}"
-                                        alt="Foto do portão de {{ $membro->nom_membro }}"
-                                        loading="lazy"
-                                        class="h-32 w-full object-cover transition duration-200 group-hover:scale-105"
-                                    />
-                                    <span class="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded bg-black/65 px-2 py-0.5 text-[11px] font-medium text-white">
-                                        <flux:icon name="photo" class="size-3" /> Foto do portão
-                                    </span>
-                                </button>
-                            </div>
-                        @endif
+                    <div class="flex gap-2 border-t border-base-300 pt-3">
+                        <a
+                            href="{{ route('membros.edit', $membro) }}"
+                            wire:navigate
+                            class="btn btn-primary btn-sm min-h-11 flex-1"
+                        >
+                            <x-heroicon-o-pencil class="size-4" aria-hidden="true" />
+                            Editar
+                        </a>
+                        <button
+                            type="button"
+                            wire:click="excluir({{ $membro->idt_membro }})"
+                            wire:confirm="Tem certeza que deseja remover {{ $membro->nom_membro }}?"
+                            class="btn btn-ghost btn-sm min-h-11 text-error hover:bg-error/10"
+                        >
+                            <x-heroicon-o-trash class="size-4" aria-hidden="true" />
+                            Remover
+                        </button>
                     </div>
                 </div>
-
-                {{-- Ações --}}
-                <div class="flex gap-2 pt-2 border-t border-neutral-100 dark:border-neutral-800/60">
-                    <flux:button
-                        size="sm"
-                        variant="primary"
-                        icon="pencil"
-                        :href="route('membros.edit', $membro)"
-                        wire:navigate
-                        class="flex-1"
-                    >
-                        Editar
-                    </flux:button>
-                    <flux:button
-                        size="sm"
-                        variant="ghost"
-                        icon="trash"
-                        wire:click="excluir({{ $membro->idt_membro }})"
-                        wire:confirm="Tem certeza que deseja remover {{ $membro->nom_membro }}?"
-                        class="text-red-500 hover:text-red-700"
-                    >
-                        Remover
-                    </flux:button>
-                </div>
-            </flux:card>
+            </article>
         @empty
-            <div class="col-span-full py-12 text-center text-zinc-400 bg-white border border-neutral-200 dark:border-neutral-700 dark:bg-zinc-900 rounded-xl shadow-xs">
-                Nenhum membro encontrado.
+            <div class="card col-span-full border border-base-300 bg-base-100">
+                <div class="card-body items-center justify-center py-12 text-center text-base-content/60">
+                    Nenhum membro encontrado.
+                </div>
             </div>
         @endforelse
     </div>
 
     @if ($membros->hasPages())
-        <div class="mt-6">
+        <div class="pt-2">
             {{ $membros->links() }}
         </div>
     @endif
 
-    <flux:modal name="foto-portao-modal" class="max-w-2xl">
-        <div class="space-y-4">
-            <div>
-                <flux:heading size="lg">Foto do Portão</flux:heading>
-                @if($fotoModalNome)
-                    <flux:subheading>{{ $fotoModalNome }}</flux:subheading>
-                @endif
-            </div>
+    <x-ui.sheet
+        name="foto-portao-modal"
+        title="Foto do Portão"
+        :subtitle="$fotoModalNome"
+        max-width="2xl"
+    >
+        @if($fotoModalUrl)
+            <img
+                src="{{ $fotoModalUrl }}"
+                alt="Foto do portão de {{ $fotoModalNome }}"
+                class="max-h-[65dvh] w-full rounded-box border border-base-300 bg-base-200 object-contain"
+            />
+        @endif
 
-            @if($fotoModalUrl)
-                <img
-                    src="{{ $fotoModalUrl }}"
-                    alt="Foto do portão de {{ $fotoModalNome }}"
-                    class="max-h-[70vh] w-full rounded-lg border border-neutral-200 object-contain dark:border-neutral-700"
-                />
+        <x-slot:footer>
+            @if($fotoModalMapa)
+                <a
+                    href="{{ $fotoModalMapa }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline min-h-12"
+                >
+                    <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                    Abrir no Google Maps
+                </a>
             @endif
-
-            <div class="flex flex-wrap items-center justify-end gap-2">
-                @if($fotoModalMapa)
-                    <flux:button
-                        variant="outline"
-                        icon="map-pin"
-                        href="{{ $fotoModalMapa }}"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        Abrir no Google Maps
-                    </flux:button>
-                @endif
-                @if($fotoModalUrl)
-                    <flux:button
-                        variant="primary"
-                        icon="arrow-top-right-on-square"
-                        href="{{ $fotoModalUrl }}"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        Abrir imagem
-                    </flux:button>
-                @endif
-            </div>
-        </div>
-    </flux:modal>
-
+            @if($fotoModalUrl)
+                <a
+                    href="{{ $fotoModalUrl }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-primary min-h-12"
+                >
+                    <x-heroicon-o-arrow-top-right-on-square class="size-5" aria-hidden="true" />
+                    Abrir imagem
+                </a>
+            @endif
+        </x-slot:footer>
+    </x-ui.sheet>
 </div>

@@ -1,7 +1,6 @@
 <?php
 
 use App\Concerns\ProfileValidationRules;
-use Flux\Flux;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
@@ -55,7 +54,7 @@ new #[Title('Configurações de perfil')] class extends Component
 
         $user->save();
 
-        Flux::toast(variant: 'success', text: __('Profile updated.'));
+        $this->dispatch('toast', variant: 'success', message: __('Profile updated.'));
     }
 
     /**
@@ -73,7 +72,7 @@ new #[Title('Configurações de perfil')] class extends Component
 
         $user->sendEmailVerificationNotification();
 
-        Flux::toast(text: __('A new verification link has been sent to your email address.'));
+        $this->dispatch('toast', variant: 'info', message: __('A new verification link has been sent to your email address.'));
     }
 
     #[Computed]
@@ -90,39 +89,41 @@ new #[Title('Configurações de perfil')] class extends Component
     }
 }; ?>
 
-<section class="w-full space-y-6 p-6 max-w-7xl mx-auto">
-    @include('partials.settings-heading')
-
-    <flux:heading class="sr-only">{{ __('Profile settings') }}</flux:heading>
+<section class="mx-auto w-full max-w-7xl space-y-6 p-4 sm:p-6">
+    <div class="mx-auto w-full max-w-2xl">
+        @include('partials.settings-heading')
+    </div>
 
     <x-pages::settings.layout :heading="__('Profile')" :subheading="__('Update your name and email address')">
         @if ($hasMembro)
-            <div class="my-6">
+            <div>
                 <livewire:pages.membros.form :membro="auth()->user()->membro" :modo-perfil="true" />
             </div>
         @else
-            <form wire:submit="updateProfileInformation" class="my-6 w-full space-y-6">
-                <flux:input wire:model="name" :label="__('Name')" type="text" required autofocus autocomplete="name" />
+            <form wire:submit="updateProfileInformation" class="w-full space-y-4">
+                <x-ui.input wire:model="name" :label="__('Name')" type="text" required autofocus autocomplete="name" />
+
                 <div>
-                    <flux:input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
+                    <x-ui.input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
 
                     @if ($this->hasUnverifiedEmail)
-                        <div>
-                            <flux:text class="mt-4">
-                                {{ __('Your email address is unverified.') }}
-
-                                <flux:link class="text-sm cursor-pointer" wire:click.prevent="resendVerificationNotification">
-                                    {{ __('Click here to re-send the verification email.') }}
-                                </flux:link>
-                            </flux:text>
-                        </div>
+                        <p class="mt-3 text-sm text-warning">
+                            {{ __('Your email address is unverified.') }}
+                            <button
+                                type="button"
+                                wire:click.prevent="resendVerificationNotification"
+                                class="link link-hover font-semibold"
+                            >
+                                {{ __('Click here to re-send the verification email.') }}
+                            </button>
+                        </p>
                     @endif
                 </div>
 
-                <div class="flex items-center gap-4">
-                    <flux:button variant="primary" type="submit" data-test="update-profile-button">
+                <div class="flex items-center gap-4 pt-2">
+                    <button type="submit" class="btn btn-primary min-h-12" data-test="update-profile-button">
                         {{ __('Save') }}
-                    </flux:button>
+                    </button>
                 </div>
             </form>
         @endif

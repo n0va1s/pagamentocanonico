@@ -64,8 +64,8 @@ export default defineConfig({
                 name: 'Pagamento-Canônico',
                 short_name: 'Pagamento-Canônico',
                 description: 'Acompanhamento de pagamentos e gestão de membros',
-                theme_color: '#2563eb',
-                background_color: '#ffffff',
+                theme_color: '#1c2332',
+                background_color: '#f7f7f5',
                 display: 'standalone',
                 orientation: 'portrait',
                 scope: '/',
@@ -73,17 +73,17 @@ export default defineConfig({
                 lang: 'pt-BR',
                 icons: [
                     {
-                        src: '/icons/pwa-192x192.png',
+                        src: '/icons/icon-192x192.png',
                         sizes: '192x192',
                         type: 'image/png',
                     },
                     {
-                        src: '/icons/pwa-512x512.png',
+                        src: '/icons/icon-512x512.png',
                         sizes: '512x512',
                         type: 'image/png',
                     },
                     {
-                        src: '/icons/pwa-512x512.png',
+                        src: '/icons/icon-512x512.png',
                         sizes: '512x512',
                         type: 'image/png',
                         purpose: 'maskable',
@@ -99,7 +99,7 @@ export default defineConfig({
     ],
 
     build: {
-        // Aumenta o limite de aviso de chunk (padrão 500kb é baixo para apps com Flux)
+        // Aumenta o limite de aviso de chunk para bundles vendor
         chunkSizeWarningLimit: 1024,
 
         rollupOptions: {

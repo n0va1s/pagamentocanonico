@@ -1,22 +1,27 @@
 <?php
 
-use Livewire\Volt\Component;
 use Livewire\Attributes\Title;
+use Livewire\Volt\Component;
 
-new #[Title('Novo Membro')] class extends Component {
+new #[Title('Novo Membro')] class extends Component
+{
     //
 }; ?>
 
-<div class="max-w-3xl mx-auto py-6 px-4">
-
-    <div class="flex items-center gap-2 mb-6 text-sm text-zinc-500">
-        <flux:link :href="route('membros.index')" wire:navigate>Membros</flux:link>
-        <flux:icon.chevron-right class="size-3" />
-        <span>Novo membro</span>
+<div class="mx-auto w-full max-w-3xl space-y-5 p-4 sm:space-y-6 sm:p-6">
+    <div class="breadcrumbs text-sm text-base-content/70">
+        <ul>
+            <li><a href="{{ route('membros.index') }}" wire:navigate>Membros</a></li>
+            <li>Novo membro</li>
+        </ul>
     </div>
 
-    <flux:heading size="xl" class="mb-6">Novo Membro</flux:heading>
+    <x-ui.page-header
+        eyebrow="Cadastros"
+        title="Novo Membro"
+        subtitle="Preencha os dados para cadastrar um novo associado."
+        icon="user-plus"
+    />
 
     <livewire:pages.membros.form />
-
 </div>

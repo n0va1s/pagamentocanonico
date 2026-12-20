@@ -2,11 +2,12 @@
 
 use App\Models\Despesa;
 use App\Models\Transacao;
+use Livewire\Attributes\Title;
 use Livewire\Volt\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
-new class extends Component
+new #[Title('Despesas')] class extends Component
 {
     use WithFileUploads;
     use WithPagination;
@@ -58,7 +59,6 @@ new class extends Component
             $this->selectedAssociacaoId = (string) ($user->membro?->idt_associacao ?? '');
         }
 
-        // Anos disponíveis em despesas/transações de débito
         $yearsQuery = Transacao::where('tip_transacao', 'DEBIT')->where('ind_computa_despesa', true);
         if ($this->selectedAssociacaoId) {
             $yearsQuery->whereHas('ofx', function ($sub) {
@@ -81,7 +81,6 @@ new class extends Component
             $this->selectedYear = null;
         }
 
-        // Meses disponíveis para o ano selecionado
         $availableMonths = collect();
         if ($this->selectedYear) {
             $monthsQuery = Transacao::where('tip_transacao', 'DEBIT')->where('ind_computa_despesa', true)->whereYear('dat_transacao', $this->selectedYear);
@@ -137,21 +136,21 @@ new class extends Component
         ];
     }
 
-    public function openModal($transacaoId)
+    public function openModal($transacaoId): void
     {
         $this->resetFiles();
         $this->selectedTransacaoId = $transacaoId;
         $this->dispatch('open-modal', name: 'upload-despesas');
     }
 
-    public function closeModal()
+    public function closeModal(): void
     {
         $this->dispatch('close-modal', name: 'upload-despesas');
         $this->resetFiles();
         $this->selectedTransacaoId = null;
     }
 
-    private function resetFiles()
+    private function resetFiles(): void
     {
         $this->file1 = null;
         $this->file2 = null;
@@ -159,7 +158,7 @@ new class extends Component
         $this->filePagamento = null;
     }
 
-    public function salvar()
+    public function salvar(): void
     {
         $transacao = Transacao::findOrFail($this->selectedTransacaoId);
         $existing = Despesa::where('idt_transacao', $transacao->idt_transacao)->first();
@@ -192,150 +191,202 @@ new class extends Component
         );
 
         $this->closeModal();
-        Flux::toast(variant: 'success', text: 'Anexos de despesas salvos com sucesso!');
+        $this->dispatch('toast', variant: 'success', message: 'Anexos de despesas salvos com sucesso!');
     }
 }; ?>
 
-<div class="space-y-6 p-6 max-w-7xl mx-auto" x-data="{ showFilters: false }">
-    <div class="pc-page-header">
-        <div>
-            <h1 class="text-2xl font-bold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                <flux:icon name="document-duplicate" class="size-6 text-blue-600" /> Despesas
-            </h1>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">Gerencie e anexe os comprovantes e notas fiscais que justificam as transações de débito.</p>
-        </div>
-    </div>
-
-    {{-- Filtros Padronizados --}}
-    <div>
-        <div class="flex gap-4 mb-4">
-            <button @click="showFilters = !showFilters" class="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 transition-colors">
-                <flux:icon name="funnel" class="size-4" />
-                <span x-text="showFilters ? 'Ocultar Filtros' : 'Mostrar Filtros'">Mostrar Filtros</span>
+<div class="mx-auto w-full max-w-7xl space-y-5 p-4 sm:space-y-6 sm:p-6" x-data="{ showFilters: false }">
+    <x-ui.page-header
+        eyebrow="Financeiro"
+        title="Despesas"
+        subtitle="Gerencie e anexe os comprovantes e notas fiscais que justificam as transações de débito."
+        icon="document-duplicate"
+    >
+        <x-slot:actions>
+            <button
+                type="button"
+                @click="showFilters = !showFilters"
+                :aria-expanded="showFilters.toString()"
+                aria-controls="despesas-filtros"
+                class="btn btn-outline min-h-12"
+                :class="showFilters ? 'btn-active' : ''"
+            >
+                <x-heroicon-o-funnel class="size-5" aria-hidden="true" />
+                <span x-text="showFilters ? 'Ocultar filtros' : 'Filtros'">Filtros</span>
             </button>
-        </div>
+        </x-slot:actions>
+    </x-ui.page-header>
 
-        <div x-show="showFilters" style="display: none;">
-            <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-700 dark:bg-zinc-900 mb-6">
-                <div class="flex flex-wrap items-center gap-4 w-full sm:w-auto">
-                    <div class="flex items-center gap-3">
-                        <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                            <flux:icon name="building-office-2" class="size-5" />
-                        </div>
-                        <div class="flex flex-col gap-1 flex-1 sm:flex-initial">
-                            <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Associação Selecionada</p>
-                            <x-select-associacao wire:model.live="selectedAssociacaoId" class="w-full sm:w-64" :show-all-option="$isAdmin" :disabled="!$isAdmin" />
-                        </div>
-                    </div>
+    <section
+        id="despesas-filtros"
+        x-show="showFilters"
+        x-cloak
+        x-transition
+        aria-label="Filtros de despesas"
+        class="card border border-base-300 bg-base-100"
+    >
+        <div class="card-body p-4 sm:p-5">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <x-select-associacao
+                    label="Associação"
+                    wire:model.live="selectedAssociacaoId"
+                    :show-all-option="$isAdmin"
+                    :disabled="! $isAdmin"
+                />
 
-                    <div class="flex items-center gap-3 border-t sm:border-t-0 sm:border-l border-neutral-200 dark:border-neutral-700 pt-4 sm:pt-0 sm:pl-4">
-                        <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                            <flux:icon name="calendar" class="size-5" />
-                        </div>
-                        <div class="flex flex-col gap-1 w-full sm:w-36">
-                            <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Ano</p>
-                            <flux:select wire:model.live="selectedYear" class="w-full">
-                                <flux:select.option value="">Todos os Anos</flux:select.option>
-                                @foreach($availableYears as $y)
-                                    <flux:select.option value="{{ $y }}">{{ $y }}</flux:select.option>
-                                @endforeach
-                            </flux:select>
-                        </div>
-                    </div>
+                <x-ui.select label="Ano" wire:model.live="selectedYear">
+                    <option value="">Todos os Anos</option>
+                    @foreach($availableYears as $y)
+                        <option value="{{ $y }}">{{ $y }}</option>
+                    @endforeach
+                </x-ui.select>
 
-                    <div class="flex items-center gap-3 border-t sm:border-t-0 sm:border-l border-neutral-200 dark:border-neutral-700 pt-4 sm:pt-0 sm:pl-4">
-                        <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                            <flux:icon name="calendar-days" class="size-5" />
-                        </div>
-                        <div class="flex flex-col gap-1 w-full sm:w-40">
-                            <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Mês</p>
-                            <flux:select wire:model.live="selectedMonth" class="w-full" :disabled="!$selectedYear">
-                                <flux:select.option value="">Todos os Meses</flux:select.option>
-                                @foreach($availableMonths as $m)
-                                    <flux:select.option value="{{ $m }}">{{ $nomesMeses[$m] ?? $m }}</flux:select.option>
-                                @endforeach
-                            </flux:select>
-                        </div>
-                    </div>
-                </div>
+                <x-ui.select label="Mês" wire:model.live="selectedMonth" :disabled="! $selectedYear">
+                    <option value="">Todos os Meses</option>
+                    @foreach($availableMonths as $m)
+                        <option value="{{ $m }}">{{ $nomesMeses[$m] ?? $m }}</option>
+                    @endforeach
+                </x-ui.select>
             </div>
         </div>
-    </div>
+    </section>
 
-    <flux:card class="overflow-x-auto p-0">
-        <flux:table>
-            <flux:table.columns>
-                <flux:table.column>Data</flux:table.column>
-                <flux:table.column>Valor</flux:table.column>
-                <flux:table.column>Descrição / Pagador</flux:table.column>
-                <flux:table.column>Anexos</flux:table.column>
-                <flux:table.column>Ações</flux:table.column>
-            </flux:table.columns>
-
-            <flux:table.rows>
-                @forelse($transacoes as $t)
-                    <flux:table.row wire:key="t-{{ $t->idt_transacao }}">
-                        <flux:table.cell>{{ $t->dat_transacao->format('d/m/Y') }}</flux:table.cell>
-                        <flux:table.cell class="text-red-600 font-medium">
+    <section class="card overflow-hidden border border-base-300 bg-base-100">
+        {{-- Mobile: lista em cards --}}
+        <div class="divide-y divide-base-300 md:hidden">
+            @forelse($transacoes as $t)
+                <article wire:key="t-mob-{{ $t->idt_transacao }}" class="space-y-3 p-4">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-xs font-semibold tabular-nums text-base-content/60">{{ $t->dat_transacao->format('d/m/Y') }}</p>
+                            <p class="font-semibold text-base-content break-words">{{ $t->nom_pessoa ?? 'N/A' }}</p>
+                            <p class="mt-0.5 text-xs text-base-content/70 break-words">{{ $t->des_transacao }}</p>
+                        </div>
+                        <span class="shrink-0 font-bold tabular-nums text-error">
                             R$ {{ number_format(abs($t->val_transacao), 2, ',', '.') }}
-                        </flux:table.cell>
-                        <flux:table.cell>
-                            <span class="block font-medium truncate max-w-xs" title="{{ $t->nom_pessoa }}">{{ $t->nom_pessoa ?? 'N/A' }}</span>
-                            <span class="block text-xs text-neutral-500 truncate max-w-xs" title="{{ $t->des_transacao }}">{{ $t->des_transacao }}</span>
-                        </flux:table.cell>
-                        <flux:table.cell>
-                            @if($t->despesa)
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <flux:badge color="green" size="sm" icon="check-circle">Anexados</flux:badge>
-                                    @if($t->despesa->arq_despesa_1) <a href="{{ Storage::url($t->despesa->arq_despesa_1) }}" target="_blank" class="text-blue-600 hover:underline text-xs font-medium">D1</a> @endif
-                                    @if($t->despesa->arq_despesa_2) <a href="{{ Storage::url($t->despesa->arq_despesa_2) }}" target="_blank" class="text-blue-600 hover:underline text-xs font-medium">D2</a> @endif
-                                    @if($t->despesa->arq_despesa_3) <a href="{{ Storage::url($t->despesa->arq_despesa_3) }}" target="_blank" class="text-blue-600 hover:underline text-xs font-medium">D3</a> @endif
-                                    @if($t->despesa->arq_pagamento) <a href="{{ Storage::url($t->despesa->arq_pagamento) }}" target="_blank" class="text-emerald-600 hover:underline text-xs font-semibold" title="Comprovante de Pagamento">PAG</a> @endif
-                                </div>
-                            @elseif(trim((string) $t->nom_pessoa) === 'Pix - Enviado')
-                                <flux:badge color="red" size="sm">Documento obrigatório</flux:badge>
-                            @else
-                                <flux:badge color="zinc" size="sm">Pendente</flux:badge>
-                            @endif
-                        </flux:table.cell>
-                        <flux:table.cell>
-                            <flux:button size="sm" wire:click="openModal({{ $t->idt_transacao }})">
-                                {{ $t->despesa ? 'Atualizar Anexos' : 'Anexar Documentos' }}
-                            </flux:button>
-                        </flux:table.cell>
-                    </flux:table.row>
-                @empty
-                    <flux:table.row>
-                        <flux:table.cell colspan="5" class="py-12 text-center text-zinc-400">
-                            Nenhuma transação de débito encontrada.
-                        </flux:table.cell>
-                    </flux:table.row>
-                @endforelse
-            </flux:table.rows>
-        </flux:table>
-        <div class="px-6 py-4 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50">
-            {{ $transacoes->links() }}
-        </div>
-    </flux:card>
+                        </span>
+                    </div>
 
-    <flux:modal name="upload-despesas" class="min-w-[400px]">
-        <div class="space-y-6">
-            <div>
-                <flux:heading size="lg">Anexar Documentos da Despesa</flux:heading>
-                <flux:subheading>Envie até 3 comprovantes/notas de despesa e o comprovante de pagamento (PDF ou Imagem) para esta transação.</flux:subheading>
-            </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        @if($t->despesa)
+                            <span class="badge badge-success badge-soft badge-sm gap-1 font-semibold">
+                                <x-heroicon-o-check-circle class="size-3.5" aria-hidden="true" /> Anexados
+                            </span>
+                            @if($t->despesa->arq_despesa_1) <a href="{{ Storage::url($t->despesa->arq_despesa_1) }}" target="_blank" rel="noopener noreferrer" class="badge badge-outline badge-info badge-sm">D1</a> @endif
+                            @if($t->despesa->arq_despesa_2) <a href="{{ Storage::url($t->despesa->arq_despesa_2) }}" target="_blank" rel="noopener noreferrer" class="badge badge-outline badge-info badge-sm">D2</a> @endif
+                            @if($t->despesa->arq_despesa_3) <a href="{{ Storage::url($t->despesa->arq_despesa_3) }}" target="_blank" rel="noopener noreferrer" class="badge badge-outline badge-info badge-sm">D3</a> @endif
+                            @if($t->despesa->arq_pagamento) <a href="{{ Storage::url($t->despesa->arq_pagamento) }}" target="_blank" rel="noopener noreferrer" class="badge badge-outline badge-success badge-sm" title="Comprovante de Pagamento">PAG</a> @endif
+                        @elseif(trim((string) $t->nom_pessoa) === 'Pix - Enviado')
+                            <span class="badge badge-error badge-soft badge-sm font-semibold">Documento obrigatório</span>
+                        @else
+                            <span class="badge badge-ghost badge-sm">Pendente</span>
+                        @endif
+                    </div>
 
-            <form wire:submit="salvar" class="space-y-4">
-                <flux:input type="file" label="Despesa 1 (Obrigatório para novo anexo)" wire:model="file1" accept=".pdf,.png,.jpg,.jpeg" />
-                <flux:input type="file" label="Despesa 2 (Opcional)" wire:model="file2" accept=".pdf,.png,.jpg,.jpeg" />
-                <flux:input type="file" label="Despesa 3 (Opcional)" wire:model="file3" accept=".pdf,.png,.jpg,.jpeg" />
-                <flux:input type="file" label="Comprovante de Pagamento (Opcional)" wire:model="filePagamento" accept=".pdf,.png,.jpg,.jpeg" />
-
-                <div class="flex items-center justify-end gap-3 mt-6">
-                    <flux:button wire:click="closeModal" type="button" variant="ghost">Cancelar</flux:button>
-                    <flux:button type="submit" variant="primary">Salvar Anexos</flux:button>
+                    <button
+                        type="button"
+                        wire:click="openModal({{ $t->idt_transacao }})"
+                        class="btn btn-outline btn-sm min-h-11 w-full"
+                    >
+                        <x-heroicon-o-paper-clip class="size-4" aria-hidden="true" />
+                        {{ $t->despesa ? 'Atualizar Anexos' : 'Anexar Documentos' }}
+                    </button>
+                </article>
+            @empty
+                <div class="px-4 py-12 text-center text-base-content/60">
+                    Nenhuma transação de débito encontrada.
                 </div>
-            </form>
+            @endforelse
         </div>
-    </flux:modal>
+
+        {{-- Desktop: tabela --}}
+        <div class="hidden overflow-x-auto md:block">
+            <table class="table">
+                <thead>
+                    <tr class="text-xs uppercase tracking-wider text-base-content/60">
+                        <th>Data</th>
+                        <th>Valor</th>
+                        <th>Descrição / Pagador</th>
+                        <th>Anexos</th>
+                        <th class="text-right">Ações</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse($transacoes as $t)
+                        <tr wire:key="t-desk-{{ $t->idt_transacao }}" class="hover:bg-base-200/50">
+                            <td class="whitespace-nowrap tabular-nums">{{ $t->dat_transacao->format('d/m/Y') }}</td>
+                            <td class="whitespace-nowrap font-semibold tabular-nums text-error">
+                                R$ {{ number_format(abs($t->val_transacao), 2, ',', '.') }}
+                            </td>
+                            <td>
+                                <span class="block max-w-xs truncate font-medium text-base-content" title="{{ $t->nom_pessoa }}">{{ $t->nom_pessoa ?? 'N/A' }}</span>
+                                <span class="block max-w-xs truncate text-xs text-base-content/70" title="{{ $t->des_transacao }}">{{ $t->des_transacao }}</span>
+                            </td>
+                            <td>
+                                @if($t->despesa)
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="badge badge-success badge-soft badge-sm gap-1 font-semibold">
+                                            <x-heroicon-o-check-circle class="size-3.5" aria-hidden="true" /> Anexados
+                                        </span>
+                                        @if($t->despesa->arq_despesa_1) <a href="{{ Storage::url($t->despesa->arq_despesa_1) }}" target="_blank" rel="noopener noreferrer" class="link link-info text-xs font-medium">D1</a> @endif
+                                        @if($t->despesa->arq_despesa_2) <a href="{{ Storage::url($t->despesa->arq_despesa_2) }}" target="_blank" rel="noopener noreferrer" class="link link-info text-xs font-medium">D2</a> @endif
+                                        @if($t->despesa->arq_despesa_3) <a href="{{ Storage::url($t->despesa->arq_despesa_3) }}" target="_blank" rel="noopener noreferrer" class="link link-info text-xs font-medium">D3</a> @endif
+                                        @if($t->despesa->arq_pagamento) <a href="{{ Storage::url($t->despesa->arq_pagamento) }}" target="_blank" rel="noopener noreferrer" class="link link-success text-xs font-semibold" title="Comprovante de Pagamento">PAG</a> @endif
+                                    </div>
+                                @elseif(trim((string) $t->nom_pessoa) === 'Pix - Enviado')
+                                    <span class="badge badge-error badge-soft badge-sm font-semibold">Documento obrigatório</span>
+                                @else
+                                    <span class="badge badge-ghost badge-sm">Pendente</span>
+                                @endif
+                            </td>
+                            <td class="text-right">
+                                <button
+                                    type="button"
+                                    wire:click="openModal({{ $t->idt_transacao }})"
+                                    class="btn btn-outline btn-sm min-h-10"
+                                >
+                                    {{ $t->despesa ? 'Atualizar Anexos' : 'Anexar Documentos' }}
+                                </button>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="5" class="py-12 text-center text-base-content/60">
+                                Nenhuma transação de débito encontrada.
+                            </td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+
+        @if($transacoes->hasPages())
+            <div class="border-t border-base-300 bg-base-200/40 px-4 py-3 sm:px-6">
+                {{ $transacoes->links() }}
+            </div>
+        @endif
+    </section>
+
+    <x-ui.sheet
+        name="upload-despesas"
+        title="Anexar Documentos da Despesa"
+        subtitle="Envie até 3 comprovantes/notas de despesa e o comprovante de pagamento (PDF ou Imagem) para esta transação."
+        max-width="lg"
+    >
+        <form wire:submit="salvar" class="space-y-3">
+            <x-ui.input type="file" label="Despesa 1 (Obrigatório para novo anexo)" wire:model="file1" accept=".pdf,.png,.jpg,.jpeg" />
+            <x-ui.input type="file" label="Despesa 2 (Opcional)" wire:model="file2" accept=".pdf,.png,.jpg,.jpeg" />
+            <x-ui.input type="file" label="Despesa 3 (Opcional)" wire:model="file3" accept=".pdf,.png,.jpg,.jpeg" />
+            <x-ui.input type="file" label="Comprovante de Pagamento (Opcional)" wire:model="filePagamento" accept=".pdf,.png,.jpg,.jpeg" />
+
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-3">
+                <button wire:click="closeModal" type="button" class="btn btn-ghost min-h-12">
+                    Cancelar
+                </button>
+                <button type="submit" wire:loading.attr="disabled" class="btn btn-primary min-h-12">
+                    Salvar Anexos
+                </button>
+            </div>
+        </form>
+    </x-ui.sheet>
 </div>

@@ -1,13 +1,12 @@
 <x-layouts::auth :title="__('Register')" maxWidth="2xl">
-    <div class="flex flex-col gap-6">
+    <div class="flex flex-col gap-5">
         <x-auth-header :title="__('Create an account')" :description="__('Enter your details below to create your account')" />
 
-        <!-- Session Status -->
-        <x-auth-session-status class="text-center" :status="session('status')" />
+        <x-auth-session-status :status="session('status')" />
 
-        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-6">
+        <form method="POST" action="{{ route('register.store') }}" class="flex flex-col gap-4">
             @csrf
-            <!-- Associação -->
+
             <x-select-associacao
                 name="idt_associacao"
                 :label="__('Associação')"
@@ -15,21 +14,27 @@
                 required
             />
 
-            <!-- CPF & Nome -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
                     name="num_cpf_membro"
                     label="CPF"
-                    :value="old('num_cpf_membro')"
                     type="text"
-                    mask="999.999.999-99"
+                    inputmode="numeric"
+                    maxlength="14"
                     required
                     placeholder="000.000.000-00"
+                    x-data
+                    x-on:input="
+                        let v = $el.value.replace(/\D/g, '').slice(0, 11);
+                        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+                        v = v.replace(/(\d{3})(\d)/, '$1.$2');
+                        v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+                        $el.value = v;
+                    "
                 />
-                <flux:input
+                <x-ui.input
                     name="name"
                     :label="__('Nome')"
-                    :value="old('name')"
                     type="text"
                     required
                     autofocus
@@ -38,28 +43,28 @@
                 />
             </div>
 
-            <!-- Apelido -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
-                    name="nom_apelido"
-                    label="Apelido"
-                    :value="old('nom_apelido')"
-                    type="text"
-                    placeholder="Como é conhecido(a)"
-                    class="md:col-span-2"
-                />
-            </div>
+            <x-ui.input
+                name="nom_apelido"
+                label="Apelido"
+                type="text"
+                placeholder="Como é conhecido(a)"
+            />
 
-            <!-- CEP & Endereço -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
                     id="num_cep"
                     name="num_cep"
                     label="CEP"
-                    :value="old('num_cep')"
                     type="text"
-                    mask="99999-999"
+                    inputmode="numeric"
+                    maxlength="9"
                     placeholder="00000-000"
+                    x-data
+                    x-on:input="
+                        let v = $el.value.replace(/\D/g, '').slice(0, 8);
+                        if (v.length > 5) v = v.slice(0, 5) + '-' + v.slice(5);
+                        $el.value = v;
+                    "
                     x-on:blur="
                         let cep = $el.value.replace(/\D/g, '');
                         if (cep.length === 8) {
@@ -67,60 +72,63 @@
                                 .then(res => res.json())
                                 .then(data => {
                                     if (!data.erro) {
-                                        let address = data.logradouro;
+                                        let address = data.logradouro || '';
                                         if (data.bairro) address += ' - ' + data.bairro;
                                         if (data.localidade) address += ' - ' + data.localidade + '/' + data.uf;
                                         let logradouroInput = document.getElementById('end_logradouro');
                                         if (logradouroInput) logradouroInput.value = address;
                                     }
-                                });
+                                })
+                                .catch(() => {});
                         }
                     "
                 />
-                <flux:input
+                <x-ui.input
                     id="end_logradouro"
                     name="end_logradouro"
                     label="Endereço"
-                    :value="old('end_logradouro')"
                     type="text"
                     placeholder="Ex: Rua Jerivá, Quadra 01"
                 />
             </div>
 
-            <!-- Número & Complemento -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
                     id="end_numero"
                     name="end_numero"
                     label="Número"
-                    :value="old('end_numero')"
                     type="text"
                     placeholder="Ex: 123"
                 />
-                <flux:input
+                <x-ui.input
                     id="end_complemento"
                     name="end_complemento"
                     label="Complemento"
-                    :value="old('end_complemento')"
                     type="text"
                     placeholder="Lote C - Casa 1"
                 />
             </div>
 
-            <!-- Celular & Email -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
                     name="tel_membro"
                     label="Celular"
-                    :value="old('tel_membro')"
-                    type="text"
-                    mask="(99) 99999-9999"
+                    type="tel"
+                    inputmode="tel"
+                    maxlength="15"
                     placeholder="(61) 98888-7777"
+                    x-data
+                    x-on:input="
+                        let v = $el.value.replace(/\D/g, '').slice(0, 11);
+                        if (v.length > 6) v = v.replace(/^(\d{2})(\d{5})(\d{0,4}).*/, '($1) $2-$3');
+                        else if (v.length > 2) v = v.replace(/^(\d{2})(\d{0,5})/, '($1) $2');
+                        else if (v.length > 0) v = '(' + v;
+                        $el.value = v;
+                    "
                 />
-                <flux:input
+                <x-ui.input
                     name="email"
                     :label="__('Email address')"
-                    :value="old('email')"
                     type="email"
                     required
                     autocomplete="email"
@@ -128,9 +136,8 @@
                 />
             </div>
 
-            <!-- Password & Confirm Password -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <flux:input
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <x-ui.input
                     name="password"
                     :label="__('Password')"
                     type="password"
@@ -140,7 +147,7 @@
                     passwordrules="{{ \Illuminate\Validation\Rules\Password::defaults()->toPasswordRulesString() }}"
                     viewable
                 />
-                <flux:input
+                <x-ui.input
                     name="password_confirmation"
                     :label="__('Confirm password')"
                     type="password"
@@ -152,21 +159,21 @@
                 />
             </div>
 
-            <div class="flex items-center justify-end">
-                <flux:button type="submit" variant="primary" class="w-full" data-test="register-user-button">
-                    {{ __('Create account') }}
-                </flux:button>
-            </div>
+            <button type="submit" class="btn btn-primary mt-2 min-h-12 w-full" data-test="register-user-button">
+                {{ __('Create account') }}
+            </button>
         </form>
 
-        <div class="space-x-1 rtl:space-x-reverse text-center text-sm text-zinc-600 dark:text-zinc-400">
+        <p class="text-center text-sm text-base-content/70">
             <span>{{ __('Already have an account?') }}</span>
-            <flux:link :href="route('login')" wire:navigate>{{ __('Log in') }}</flux:link>
-        </div>
+            <a href="{{ route('login') }}" wire:navigate class="link link-hover link-info ml-1 font-semibold">
+                {{ __('Log in') }}
+            </a>
+        </p>
     </div>
 
     <script>
-        (function() {
+        (function () {
             function initAddressFields() {
                 const endNumero = document.getElementById('end_numero');
                 const endComplemento = document.getElementById('end_complemento');
@@ -175,16 +182,14 @@
                     if (endNumero.dataset.hasListener) return;
                     endNumero.dataset.hasListener = 'true';
 
-                    endNumero.addEventListener('input', function() {
+                    endNumero.addEventListener('input', function () {
                         const val = this.value;
                         if (/[a-zA-Z]/.test(val)) {
                             const numbers = val.replace(/[^0-9]/g, '');
                             const letters = val.replace(/[^a-zA-Z]/g, '');
-                            
                             this.value = numbers;
-                            
+
                             const lotInfo = `Lote ${letters.toUpperCase()}`;
-                            
                             if (endComplemento.value.trim() === '') {
                                 endComplemento.value = lotInfo;
                             } else if (!endComplemento.value.includes(lotInfo)) {

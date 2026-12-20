@@ -88,8 +88,6 @@ new #[Title('Regras de Classificação')] class extends Component
             'criterios.*.val_match.required' => 'Informe o valor do critério.',
         ]);
 
-        // Um critério CHECKNUM precisa conter ao menos um dígito: um valor sem
-        // dígitos normaliza para vazio e casaria toda transação sem CHECKNUM.
         foreach ($this->criterios as $index => $criterio) {
             if (($criterio['tip_match'] ?? null) === 'CHECKNUM'
                 && preg_replace('/\D/', '', (string) ($criterio['val_match'] ?? '')) === '') {
@@ -119,7 +117,7 @@ new #[Title('Regras de Classificação')] class extends Component
         $this->dispatch('close-modal', name: 'regra-form');
         $this->resetForm();
 
-        Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+        $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.saved'));
     }
 
     public function alternarAtivo(int $id): void
@@ -127,7 +125,7 @@ new #[Title('Regras de Classificação')] class extends Component
         $regra = $this->associacao->regrasClassificacao()->findOrFail($id);
         $regra->update(['ind_ativo' => ! $regra->ind_ativo]);
 
-        Flux::toast(variant: 'success', text: __('messages.alerts.success.saved'));
+        $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.saved'));
     }
 
     public function excluirRegra(int $id): void
@@ -136,7 +134,7 @@ new #[Title('Regras de Classificação')] class extends Component
         $regra->criterios()->delete();
         $regra->delete();
 
-        Flux::toast(variant: 'success', text: __('messages.alerts.success.deleted'));
+        $this->dispatch('toast', variant: 'success', message: __('messages.alerts.success.deleted'));
     }
 
     public function fecharModal(): void
@@ -168,142 +166,192 @@ new #[Title('Regras de Classificação')] class extends Component
     }
 }; ?>
 
-<div class="space-y-6 p-6 max-w-7xl mx-auto">
-    {{-- Header --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                <flux:icon name="adjustments-horizontal" class="size-6 text-blue-600" /> Regras de Classificação
-            </h1>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-                {{ $associacao->nom_associacao }}
-            </p>
-        </div>
-        <div class="flex items-center gap-2 self-start sm:self-auto">
-            <flux:button variant="ghost" icon="arrow-left" wire:navigate href="{{ route('associacoes.index') }}">
-                Voltar
-            </flux:button>
-            <flux:button variant="primary" icon="plus" wire:click="novaRegra">
-                Nova Regra
-            </flux:button>
-        </div>
+<div class="mx-auto w-full max-w-7xl space-y-5 p-4 sm:space-y-6 sm:p-6">
+    <div class="breadcrumbs text-sm text-base-content/70">
+        <ul>
+            <li><a href="{{ route('associacoes.index') }}" wire:navigate>Associações</a></li>
+            <li>{{ $associacao->nom_associacao }}</li>
+            <li>Regras</li>
+        </ul>
     </div>
 
-    {{-- Lista --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <x-ui.page-header
+        eyebrow="Associações"
+        title="Regras de Classificação"
+        :subtitle="$associacao->nom_associacao"
+        icon="adjustments-horizontal"
+    >
+        <x-slot:actions>
+            <a href="{{ route('associacoes.index') }}" wire:navigate class="btn btn-ghost min-h-12">
+                <x-heroicon-o-arrow-left class="size-5" aria-hidden="true" />
+                Voltar
+            </a>
+            <button type="button" wire:click="novaRegra" class="btn btn-primary min-h-12">
+                <x-heroicon-o-plus class="size-5" aria-hidden="true" />
+                Nova Regra
+            </button>
+        </x-slot:actions>
+    </x-ui.page-header>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         @forelse($regras as $regra)
-            <flux:card class="flex flex-col justify-between p-5 space-y-4" wire:key="regra-{{ $regra->idt_regra }}">
-                <div class="space-y-3">
-                    <div class="flex items-start justify-between gap-2">
-                        <div>
-                            <h3 class="font-bold text-lg text-neutral-800 dark:text-neutral-200">
-                                {{ $regra->nom_regra }}
-                            </h3>
-                            <div class="mt-1 flex flex-wrap items-center gap-1">
-                                <flux:badge size="sm" color="blue" class="font-semibold">
-                                    {{ $regra->des_efeito->label() }}
-                                </flux:badge>
-                                <flux:badge size="sm" :color="$regra->ind_ativo ? 'green' : 'zinc'" class="font-semibold">
-                                    {{ $regra->ind_ativo ? 'Ativa' : 'Inativa' }}
-                                </flux:badge>
+            <article wire:key="regra-{{ $regra->idt_regra }}" class="card border border-base-300 bg-base-100">
+                <div class="card-body justify-between gap-4 p-4 sm:p-5">
+                    <div class="space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h2 class="text-lg font-bold text-base-content break-words">
+                                    {{ $regra->nom_regra }}
+                                </h2>
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                    <span class="badge badge-info badge-soft badge-sm font-semibold">
+                                        {{ $regra->des_efeito->label() }}
+                                    </span>
+                                    <span class="badge badge-sm font-semibold {{ $regra->ind_ativo ? 'badge-success badge-soft' : 'badge-ghost' }}">
+                                        {{ $regra->ind_ativo ? 'Ativa' : 'Inativa' }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="flex shrink-0 items-center">
+                                <button
+                                    type="button"
+                                    wire:click="editarRegra({{ $regra->idt_regra }})"
+                                    aria-label="Editar regra"
+                                    class="btn btn-ghost btn-square btn-sm min-h-10 min-w-10"
+                                >
+                                    <x-heroicon-o-pencil class="size-5" aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    wire:click="excluirRegra({{ $regra->idt_regra }})"
+                                    wire:confirm="Deseja remover esta regra?"
+                                    aria-label="Remover regra"
+                                    class="btn btn-ghost btn-square btn-sm min-h-10 min-w-10 text-error"
+                                >
+                                    <x-heroicon-o-trash class="size-5" aria-hidden="true" />
+                                </button>
                             </div>
                         </div>
-                        <div class="flex gap-1 flex-shrink-0">
-                            <flux:button wire:click="editarRegra({{ $regra->idt_regra }})" size="sm" variant="ghost" icon="pencil" aria-label="Editar regra" />
-                            <flux:button wire:click="excluirRegra({{ $regra->idt_regra }})" wire:confirm="Deseja remover esta regra?" size="sm" variant="ghost" icon="trash" class="text-red-500 hover:text-red-700" aria-label="Remover regra" />
-                        </div>
-                    </div>
 
-                    <div class="pt-2 border-t border-neutral-100 dark:border-neutral-800/60 space-y-2 text-xs text-neutral-600 dark:text-neutral-400">
-                        <div class="flex justify-between">
-                            <span class="text-neutral-400 dark:text-neutral-500">Critérios:</span>
-                            <span class="font-medium text-neutral-800 dark:text-neutral-200">
+                        <div class="flex items-center justify-between border-t border-base-300 pt-3 text-xs">
+                            <span class="text-base-content/60">Critérios</span>
+                            <span class="font-semibold text-base-content">
                                 {{ $regra->criterios_count }} {{ Str::plural('critério', $regra->criterios_count) }}
                             </span>
                         </div>
                     </div>
-                </div>
 
-                <div class="flex pt-2 border-t border-neutral-100 dark:border-neutral-800/60">
-                    <flux:switch
-                        wire:click="alternarAtivo({{ $regra->idt_regra }})"
-                        :checked="$regra->ind_ativo"
-                        label="Ativa"
-                    />
+                    <div class="border-t border-base-300 pt-3">
+                        <label class="flex min-h-10 cursor-pointer items-center gap-3 text-sm font-medium text-base-content">
+                            <input
+                                type="checkbox"
+                                class="toggle toggle-primary"
+                                wire:click="alternarAtivo({{ $regra->idt_regra }})"
+                                @checked($regra->ind_ativo)
+                            />
+                            <span>Ativa</span>
+                        </label>
+                    </div>
                 </div>
-            </flux:card>
+            </article>
         @empty
-            <div class="col-span-full py-12 text-center text-zinc-400 bg-white border border-neutral-200 dark:border-neutral-700 dark:bg-zinc-900 rounded-xl shadow-xs">
-                Nenhuma regra cadastrada.
+            <div class="card col-span-full border border-base-300 bg-base-100">
+                <div class="card-body items-center justify-center py-12 text-center text-base-content/60">
+                    Nenhuma regra cadastrada.
+                </div>
             </div>
         @endforelse
     </div>
 
-    {{-- Modal de formulário --}}
-    <flux:modal name="regra-form" class="min-w-[400px] md:min-w-[560px]">
-        <form wire:submit="salvar" class="space-y-6">
-            <div>
-                <flux:heading size="lg">{{ $regraId ? 'Editar Regra' : 'Nova Regra' }}</flux:heading>
-                <flux:subheading>Defina o nome, o efeito e os critérios de correspondência da regra.</flux:subheading>
-            </div>
+    <x-ui.sheet
+        name="regra-form"
+        :title="$regraId ? 'Editar Regra' : 'Nova Regra'"
+        subtitle="Defina o nome, o efeito e os critérios de correspondência da regra."
+        max-width="xl"
+    >
+        <form wire:submit="salvar" class="space-y-4">
+            <x-ui.input
+                id="nom_regra"
+                label="Nome da Regra"
+                wire:model="nom_regra"
+                placeholder="Ex: Rende Fácil"
+                required
+            />
 
-            <flux:field>
-                <flux:label for="nom_regra" required>Nome da Regra</flux:label>
-                <flux:input id="nom_regra" wire:model="nom_regra" placeholder="Ex: Rende Fácil" required />
-                <flux:error name="nom_regra" />
-            </flux:field>
+            <x-ui.select
+                id="efeito"
+                label="Efeito"
+                wire:model="efeito"
+                placeholder="Selecione o efeito..."
+                required
+            >
+                @foreach($efeitos as $ef)
+                    <option value="{{ $ef->value }}">{{ $ef->label() }}</option>
+                @endforeach
+            </x-ui.select>
 
-            <flux:field>
-                <flux:label for="efeito" required>Efeito</flux:label>
-                <flux:select id="efeito" wire:model="efeito" placeholder="Selecione o efeito...">
-                    @foreach($efeitos as $ef)
-                        <flux:select.option value="{{ $ef->value }}">{{ $ef->label() }}</flux:select.option>
-                    @endforeach
-                </flux:select>
-                <flux:error name="efeito" />
-            </flux:field>
+            <label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-base-content">
+                <input type="checkbox" class="toggle toggle-primary" wire:model="ind_ativo" />
+                <span>Regra ativa</span>
+            </label>
 
-            <flux:field variant="inline">
-                <flux:switch wire:model="ind_ativo" />
-                <flux:label>Regra ativa</flux:label>
-                <flux:error name="ind_ativo" />
-            </flux:field>
-
-            <div class="space-y-3">
-                <div class="flex items-center justify-between">
-                    <flux:label>Critérios</flux:label>
-                    <flux:button type="button" size="sm" variant="ghost" icon="plus" wire:click="adicionarCriterio">
+            <div class="space-y-3 border-t border-base-300 pt-4">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-sm font-semibold text-base-content">Critérios</span>
+                    <button
+                        type="button"
+                        wire:click="adicionarCriterio"
+                        class="btn btn-ghost btn-sm min-h-10"
+                    >
+                        <x-heroicon-o-plus class="size-4" aria-hidden="true" />
                         Adicionar critério
-                    </flux:button>
+                    </button>
                 </div>
 
                 @error('criterios')
-                    <flux:text class="text-red-500 text-sm">{{ $message }}</flux:text>
+                    <p role="alert" class="text-xs text-error">{{ $message }}</p>
                 @enderror
 
                 @foreach($criterios as $index => $criterio)
-                    <div class="flex items-start gap-2" wire:key="criterio-{{ $index }}">
-                        <div class="w-48 flex-shrink-0">
-                            <flux:select wire:model="criterios.{{ $index }}.tip_match" aria-label="Tipo de correspondência">
-                                @foreach($tiposMatch as $tipo)
-                                    <flux:select.option value="{{ $tipo }}">{{ $tipo }}</flux:select.option>
-                                @endforeach
-                            </flux:select>
-                            <flux:error name="criterios.{{ $index }}.tip_match" />
-                        </div>
-                        <div class="flex-1">
-                            <flux:input wire:model="criterios.{{ $index }}.val_match" placeholder="Valor a comparar" aria-label="Valor do critério" />
-                            <flux:error name="criterios.{{ $index }}.val_match" />
-                        </div>
-                        <flux:button type="button" size="sm" variant="ghost" icon="trash" wire:click="removerCriterio({{ $index }})" class="text-red-500 hover:text-red-700" aria-label="Remover critério" />
+                    <div wire:key="criterio-{{ $index }}" class="grid grid-cols-1 gap-2 rounded-box border border-base-300 bg-base-200/40 p-3 sm:grid-cols-[12rem_1fr_auto] sm:items-start">
+                        <x-ui.select
+                            wire:model="criterios.{{ $index }}.tip_match"
+                            aria-label="Tipo de correspondência"
+                            :error="'criterios.'.$index.'.tip_match'"
+                        >
+                            @foreach($tiposMatch as $tipo)
+                                <option value="{{ $tipo }}">{{ $tipo }}</option>
+                            @endforeach
+                        </x-ui.select>
+
+                        <x-ui.input
+                            wire:model="criterios.{{ $index }}.val_match"
+                            placeholder="Valor a comparar"
+                            aria-label="Valor do critério"
+                            :error="'criterios.'.$index.'.val_match'"
+                        />
+
+                        <button
+                            type="button"
+                            wire:click="removerCriterio({{ $index }})"
+                            aria-label="Remover critério"
+                            class="btn btn-ghost btn-square min-h-12 min-w-12 text-error justify-self-end sm:mt-1"
+                        >
+                            <x-heroicon-o-trash class="size-5" aria-hidden="true" />
+                        </button>
                     </div>
                 @endforeach
             </div>
 
-            <div class="flex items-center justify-end gap-3">
-                <flux:button type="button" variant="ghost" wire:click="fecharModal">Cancelar</flux:button>
-                <flux:button type="submit" variant="primary">Salvar</flux:button>
+            <div class="flex flex-wrap items-center justify-end gap-2 pt-3">
+                <button type="button" wire:click="fecharModal" class="btn btn-ghost min-h-12">
+                    Cancelar
+                </button>
+                <button type="submit" wire:loading.attr="disabled" class="btn btn-primary min-h-12">
+                    Salvar
+                </button>
             </div>
         </form>
-    </flux:modal>
+    </x-ui.sheet>
 </div>

@@ -3,27 +3,35 @@
 use App\Models\Associacao;
 use App\Models\Membro;
 use App\Services\OfxParserService;
-use Livewire\Volt\Component;
-use Livewire\WithFileUploads;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Attributes\Title;
+use Livewire\Volt\Component;
+use Livewire\WithFileUploads;
 
-new class extends Component {
+new #[Title('Importar Extrato OFX')] class extends Component
+{
     use WithFileUploads;
 
     public $ofx_files = [];
+
     public $idt_associacao = null;
+
     public $transacoes = [];
+
     public $vinculos = []; // key: index, value: idt_membro
+
     public $processado = false;
+
     public $tempPaths = [];
+
     public $originalNames = [];
 
-    public function mount()
+    public function mount(): void
     {
-        if (!auth()->user()->isAdmin()) {
+        if (! auth()->user()->isAdmin()) {
             $this->idt_associacao = auth()->user()->membro?->idt_associacao;
         } else {
             $associacoes = Associacao::orderBy('nom_associacao')->get();
@@ -33,19 +41,19 @@ new class extends Component {
         }
     }
 
-    public function updatedIdtAssociacao()
+    public function updatedIdtAssociacao(): void
     {
         $this->processado = false;
         $this->transacoes = [];
         $this->vinculos = [];
     }
 
-    public function updatedOfxFiles()
+    public function updatedOfxFiles(): void
     {
         $this->processado = false;
     }
 
-    public function processar()
+    public function processar(): void
     {
         $this->validate([
             'idt_associacao' => 'required|exists:associacoes,idt_associacao',
@@ -79,7 +87,7 @@ new class extends Component {
 
             $conteudo = file_get_contents($tempPath);
 
-            if (!str_contains($conteudo, 'ENCODING:UTF-8') && !mb_check_encoding($conteudo, 'UTF-8')) {
+            if (! str_contains($conteudo, 'ENCODING:UTF-8') && ! mb_check_encoding($conteudo, 'UTF-8')) {
                 $conteudo = mb_convert_encoding($conteudo, 'UTF-8', 'ISO-8859-1');
             }
             $conteudo = str_replace(["\r\n", "\r"], "\n", $conteudo);
@@ -112,7 +120,7 @@ new class extends Component {
                 if ($cpf) {
                     $membro = Membro::withoutGlobalScopes()
                         ->where('idt_associacao', $this->idt_associacao)
-                        ->where(function($query) use ($cpf) {
+                        ->where(function ($query) use ($cpf) {
                             $query->whereRaw("REPLACE(REPLACE(num_cpf_membro, '.', ''), '-', '') = ?", [$cpf]);
                             if (strlen($cpf) === 14 && str_starts_with($cpf, '000')) {
                                 $query->orWhereRaw("REPLACE(REPLACE(num_cpf_membro, '.', ''), '-', '') = ?", [substr($cpf, 3)]);
@@ -152,12 +160,12 @@ new class extends Component {
             'idt_associacao.exists' => 'A associação selecionada é inválida.',
         ]);
 
-        if (!$this->processado || empty($this->tempPaths)) {
-            \Flux::toast(variant: 'danger', text: 'Nenhum arquivo processado ou arquivo expirado.');
+        if (! $this->processado || empty($this->tempPaths)) {
+            $this->dispatch('toast', variant: 'error', message: 'Nenhum arquivo processado ou arquivo expirado.');
+
             return;
         }
 
-        // Reatribuicao manual de membros em transacao curta e isolada (antes do loop).
         try {
             DB::transaction(function () {
                 foreach ($this->transacoes as $t) {
@@ -177,7 +185,6 @@ new class extends Component {
             Log::error('Falha ao vincular membros no upload OFX: '.$e->getMessage());
         }
 
-        // Cada processar() e atomico por arquivo; a falha de um nao derruba os demais.
         $parser = app(OfxParserService::class);
         $resultados = [];
         $lastOfxId = null;
@@ -199,7 +206,6 @@ new class extends Component {
             }
         }
 
-        // Notificacoes por arquivo, por status (pt-BR).
         foreach ($resultados as $r) {
             $nome = $r['nome'];
             $novas = $r['novas'] ?? 0;
@@ -207,25 +213,25 @@ new class extends Component {
 
             switch ($r['status']) {
                 case 'criado':
-                    \Flux::toast(variant: 'success', text: "{$nome}: importado — {$novas} transações adicionadas.");
+                    $this->dispatch('toast', variant: 'success', message: "{$nome}: importado — {$novas} transações adicionadas.");
                     break;
                 case 'reconciliado':
                     if ($novas > 0) {
-                        \Flux::toast(variant: 'success', text: "{$nome}: {$novas} novo(s) pagamento(s) adicionado(s).");
+                        $this->dispatch('toast', variant: 'success', message: "{$nome}: {$novas} novo(s) pagamento(s) adicionado(s).");
                     } else {
-                        \Flux::toast(variant: 'warning', text: "{$nome}: nenhum pagamento novo. Dados já estavam atualizados.");
+                        $this->dispatch('toast', variant: 'warning', message: "{$nome}: nenhum pagamento novo. Dados já estavam atualizados.");
                     }
                     break;
                 case 'ja_atualizado':
-                    \Flux::toast(variant: 'warning', text: "{$nome}: arquivo já importado anteriormente. Nada a atualizar.");
+                    $this->dispatch('toast', variant: 'warning', message: "{$nome}: arquivo já importado anteriormente. Nada a atualizar.");
                     break;
                 case 'erro':
-                    \Flux::toast(variant: 'danger', text: "{$nome}: falha ao importar. Os demais arquivos foram processados.");
+                    $this->dispatch('toast', variant: 'error', message: "{$nome}: falha ao importar. Os demais arquivos foram processados.");
                     break;
             }
 
             if ($fitidInvalidos > 0) {
-                \Flux::toast(variant: 'warning', text: "{$nome}: {$fitidInvalidos} lançamento(s) ignorado(s) por ausência de identificador (FITID).");
+                $this->dispatch('toast', variant: 'warning', message: "{$nome}: {$fitidInvalidos} lançamento(s) ignorado(s) por ausência de identificador (FITID).");
             }
         }
 
@@ -271,6 +277,7 @@ new class extends Component {
                 return "{$ano}-{$mes}-{$dia}";
             }
         }
+
         return null;
     }
 
@@ -287,6 +294,7 @@ new class extends Component {
         $descricao = preg_replace('/\bPIX\s*RECEBIDO\b/i', '', $descricao);
         $descricao = preg_replace('/\bTED\s*-\s*\d+\b/i', '', $descricao);
         $descricao = preg_replace('/\bDOC\s*-\s*\d+\b/i', '', $descricao);
+
         return trim($descricao) ?: 'Não identificado';
     }
 
@@ -301,148 +309,197 @@ new class extends Component {
     }
 }; ?>
 
-<div class="space-y-6 p-6 max-w-7xl mx-auto">
-    {{-- Toasts --}}
-    <flux:toast.group>
-        <flux:toast />
-    </flux:toast.group>
+<div class="mx-auto w-full max-w-7xl space-y-5 p-4 sm:space-y-6 sm:p-6">
+    <x-ui.page-header
+        eyebrow="Financeiro"
+        title="Importar Extrato OFX"
+        subtitle="Selecione a associação, o arquivo e processe para validar as transações e vínculos com membros."
+        icon="arrow-up-tray"
+    />
 
-    {{-- Header --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-neutral-800 dark:text-neutral-100 flex items-center gap-2">
-                <flux:icon name="arrow-up-tray" class="size-6 text-blue-600" /> Importar Extrato OFX
-            </h1>
-            <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-                Selecione a associação, o arquivo e processe para validar as transações e vínculos com membros.
-            </p>
-        </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-6">
-        {{-- Form Card --}}
-        <flux:card class="p-6">
-            <form wire:submit.prevent="processar" class="space-y-6">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+    <div class="card border border-base-300 bg-base-100">
+        <div class="card-body p-4 sm:p-6">
+            <form wire:submit.prevent="processar" class="space-y-5">
+                <div class="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
                     @if(auth()->user()->isAdmin())
                         <x-select-associacao id="idt_associacao" label="Associação" wire:model.live="idt_associacao" :show-all-option="false" required />
                     @else
                         <x-select-associacao id="idt_associacao_disabled" label="Associação" wire:model="idt_associacao" :show-all-option="false" disabled :associacoes="$associacoes->where('idt_associacao', $idt_associacao)" />
                     @endif
 
-                    <flux:field>
-                        <flux:label for="ofx_files" class="font-semibold text-zinc-700 dark:text-zinc-300">Selecione os arquivos OFX</flux:label>
-                        <div class="flex items-center justify-center w-full mt-2">
-                            <label for="ofx_files" class="flex flex-col items-center justify-center w-full h-32 border-2 border-zinc-300 border-dashed rounded-xl cursor-pointer bg-zinc-50 dark:hover:bg-zinc-800/40 dark:bg-zinc-900/10 hover:bg-zinc-100/50 dark:border-zinc-700 transition focus-within:ring-2 focus-within:ring-blue-500 focus-within:outline-none">
-                                <div class="flex flex-col items-center justify-center pt-5 pb-6 px-4 text-center">
-                                    <flux:icon name="arrow-up-tray" class="w-8 h-8 mb-2 text-blue-600 dark:text-blue-500" />
-                                    @if (!empty($ofx_files))
-                                        <p class="text-sm text-zinc-600 dark:text-zinc-400 font-semibold truncate max-w-xs">
-                                            @if (count($ofx_files) === 1)
-                                                {{ $ofx_files[0]->getClientOriginalName() }}
-                                            @else
-                                                {{ count($ofx_files) }} arquivos selecionados
-                                            @endif
-                                        </p>
+                    <fieldset class="fieldset w-full">
+                        <label for="ofx_files" class="fieldset-legend text-sm font-medium text-base-content">
+                            <span>Selecione os arquivos OFX <span class="text-error" aria-hidden="true">*</span></span>
+                        </label>
+
+                        <label
+                            for="ofx_files"
+                            class="flex min-h-32 w-full cursor-pointer flex-col items-center justify-center rounded-box border-2 border-dashed border-base-300 bg-base-200/60 px-4 py-5 text-center transition hover:border-info hover:bg-base-200 focus-within:ring-2 focus-within:ring-info"
+                        >
+                            <x-heroicon-o-arrow-up-tray class="mb-2 size-8 text-info" aria-hidden="true" />
+                            @if (! empty($ofx_files))
+                                <p class="max-w-xs truncate text-sm font-semibold text-base-content">
+                                    @if (count($ofx_files) === 1)
+                                        {{ $ofx_files[0]->getClientOriginalName() }}
                                     @else
-                                        <p class="mb-1 text-sm text-zinc-600 dark:text-zinc-400 font-medium">
-                                            Clique para escolher ou arraste os arquivos aqui
-                                        </p>
-                                        <p class="text-xs text-zinc-500 dark:text-zinc-500">
-                                            Apenas arquivos .ofx (Máx: 5MB cada)
-                                        </p>
+                                        {{ count($ofx_files) }} arquivos selecionados
                                     @endif
-                                </div>
-                                <input id="ofx_files" wire:model="ofx_files" type="file" class="sr-only" accept=".ofx" multiple required />
-                            </label>
-                        </div>
-                        <flux:error name="ofx_files" />
-                    </flux:field>
+                                </p>
+                            @else
+                                <p class="text-sm font-medium text-base-content">
+                                    Clique para escolher os arquivos
+                                </p>
+                                <p class="mt-1 text-xs text-base-content/60">
+                                    Apenas arquivos .ofx (Máx: 5MB cada)
+                                </p>
+                            @endif
+                            <input id="ofx_files" wire:model="ofx_files" type="file" class="sr-only" accept=".ofx" multiple required />
+                        </label>
+
+                        @error('ofx_files')
+                            <p role="alert" class="label text-xs text-error whitespace-normal">{{ $message }}</p>
+                        @enderror
+                        @error('ofx_files.*')
+                            <p role="alert" class="label text-xs text-error whitespace-normal">{{ $message }}</p>
+                        @enderror
+                    </fieldset>
                 </div>
 
-                <div class="flex items-center gap-3 pt-2">
-                    <flux:button type="submit" variant="primary" class="px-5">
+                <div class="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center">
+                    <button type="submit" wire:loading.attr="disabled" class="btn btn-primary min-h-12">
+                        <span wire:loading wire:target="processar" class="loading loading-spinner loading-sm" aria-hidden="true"></span>
                         Processar Extrato
-                    </flux:button>
-                    <flux:button :href="route('despesas')" variant="outline" icon="document-duplicate" wire:navigate>
+                    </button>
+                    <a href="{{ route('despesas') }}" wire:navigate class="btn btn-outline min-h-12">
+                        <x-heroicon-o-document-duplicate class="size-5" aria-hidden="true" />
                         Anexar Notas
-                    </flux:button>
+                    </a>
                 </div>
             </form>
-        </flux:card>
+        </div>
+    </div>
 
-        {{-- Preview Table --}}
-        @if($processado)
-            <flux:card class="overflow-x-auto p-0">
-                <div class="p-6 border-b border-zinc-200 dark:border-zinc-700">
-                    <flux:heading size="md">Transações Identificadas</flux:heading>
-                    <p class="text-sm text-neutral-500 mt-1">
-                        Verifique os dados abaixo. Caso um pagador não seja identificado automaticamente pelo CPF, selecione o respectivo membro correspondente na lista.
-                    </p>
-                </div>
+    @if($processado)
+        <section class="card overflow-hidden border border-base-300 bg-base-100">
+            <div class="border-b border-base-300 px-4 py-3.5 sm:px-6">
+                <h2 class="text-base font-bold text-base-content">Transações Identificadas</h2>
+                <p class="mt-0.5 text-xs text-base-content/70">
+                    Caso um pagador não seja identificado automaticamente pelo CPF, selecione o respectivo membro na lista.
+                </p>
+            </div>
 
-                <flux:table>
-                    <flux:table.columns>
-                        <flux:table.column>Data</flux:table.column>
-                        <flux:table.column>Valor</flux:table.column>
-                        <flux:table.column>CPF da Transação</flux:table.column>
-                        <flux:table.column>Membro Identificado / Associar a</flux:table.column>
-                    </flux:table.columns>
-
-                    <flux:table.rows>
-                        @forelse($transacoes as $t)
-                            <flux:table.row wire:key="transacao-{{ $t['index'] }}">
-                                <flux:table.cell class="font-medium">
+            {{-- Mobile: lista em cards --}}
+            <div class="divide-y divide-base-300 md:hidden">
+                @forelse($transacoes as $t)
+                    <article wire:key="transacao-mob-{{ $t['index'] }}" class="space-y-3 p-4">
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <p class="text-xs font-semibold tabular-nums text-base-content/60">
                                     {{ $t['date'] ? \Carbon\Carbon::parse($t['date'])->format('d/m/Y') : '-' }}
-                                </flux:table.cell>
-                                <flux:table.cell>
+                                </p>
+                                <p class="mt-0.5 font-mono text-xs text-base-content/80">
+                                    {{ $t['cpf'] ? \App\Services\CpfService::format($t['cpf']) : 'CPF não extraído' }}
+                                </p>
+                            </div>
+                            <span class="shrink-0 font-bold tabular-nums text-success">
+                                R$ {{ number_format($t['valor'], 2, ',', '.') }}
+                            </span>
+                        </div>
+
+                        @if($t['membro_id'])
+                            <span class="badge badge-success badge-soft font-semibold">
+                                {{ $t['membro_nome'] }}
+                            </span>
+                        @else
+                            <x-ui.select
+                                wire:model="vinculos.{{ $t['index'] }}"
+                                placeholder="Selecione o membro da associação..."
+                                aria-label="Associar transação ao membro"
+                            >
+                                <option value="">-- Não associado --</option>
+                                @foreach($membros as $m)
+                                    <option value="{{ $m->idt_membro }}">
+                                        {{ $m->num_cpf_membro ?: 'Sem CPF' }} - {{ $m->nom_membro }}
+                                    </option>
+                                @endforeach
+                            </x-ui.select>
+                        @endif
+                    </article>
+                @empty
+                    <div class="px-4 py-12 text-center text-base-content/60">
+                        Nenhum recebimento ou transação de crédito encontrada no extrato.
+                    </div>
+                @endforelse
+            </div>
+
+            {{-- Desktop: tabela --}}
+            <div class="hidden overflow-x-auto md:block">
+                <table class="table">
+                    <thead>
+                        <tr class="text-xs uppercase tracking-wider text-base-content/60">
+                            <th>Data</th>
+                            <th>Valor</th>
+                            <th>CPF da Transação</th>
+                            <th>Membro Identificado / Associar a</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($transacoes as $t)
+                            <tr wire:key="transacao-desk-{{ $t['index'] }}">
+                                <td class="whitespace-nowrap font-medium tabular-nums">
+                                    {{ $t['date'] ? \Carbon\Carbon::parse($t['date'])->format('d/m/Y') : '-' }}
+                                </td>
+                                <td class="whitespace-nowrap font-semibold tabular-nums text-success">
                                     R$ {{ number_format($t['valor'], 2, ',', '.') }}
-                                </flux:table.cell>
-                                <flux:table.cell>
+                                </td>
+                                <td class="whitespace-nowrap font-mono text-xs">
                                     {{ $t['cpf'] ? \App\Services\CpfService::format($t['cpf']) : 'Não extraído' }}
-                                </flux:table.cell>
-                                <flux:table.cell>
+                                </td>
+                                <td>
                                     @if($t['membro_id'])
-                                        <div class="flex items-center gap-2">
-                                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">
-                                                {{ $t['membro_nome'] }}
-                                            </span>
-                                        </div>
+                                        <span class="badge badge-success badge-soft font-semibold">
+                                            {{ $t['membro_nome'] }}
+                                        </span>
                                     @else
-                                        <div class="w-72">
-                                            <flux:select wire:model="vinculos.{{ $t['index'] }}" placeholder="Selecione o membro da associação...">
-                                                <flux:select.option value="">-- Não associado --</flux:select.option>
+                                        <div class="w-80">
+                                            <x-ui.select
+                                                wire:model="vinculos.{{ $t['index'] }}"
+                                                placeholder="Selecione o membro da associação..."
+                                                aria-label="Associar transação ao membro"
+                                            >
+                                                <option value="">-- Não associado --</option>
                                                 @foreach($membros as $m)
-                                                    <flux:select.option value="{{ $m->idt_membro }}">
+                                                    <option value="{{ $m->idt_membro }}">
                                                         {{ $m->num_cpf_membro ?: 'Sem CPF' }} - {{ $m->nom_membro }}
-                                                    </flux:select.option>
+                                                    </option>
                                                 @endforeach
-                                            </flux:select>
+                                            </x-ui.select>
                                         </div>
                                     @endif
-                                </flux:table.cell>
-                            </flux:table.row>
+                                </td>
+                            </tr>
                         @empty
-                            <flux:table.row>
-                                <flux:table.cell colspan="4" class="py-12 text-center text-zinc-400">
+                            <tr>
+                                <td colspan="4" class="py-12 text-center text-base-content/60">
                                     Nenhum recebimento ou transação de crédito encontrada no extrato.
-                                </flux:table.cell>
-                            </flux:table.row>
+                                </td>
+                            </tr>
                         @endforelse
-                    </flux:table.rows>
-                </flux:table>
+                    </tbody>
+                </table>
+            </div>
 
-                @if(count($transacoes) > 0)
-                    <div class="px-6 py-4 border-t border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-end gap-3">
-                        <flux:button wire:click="importar" variant="primary" class="px-5">
-                            Confirmar Importação
-                        </flux:button>
-                        <flux:button href="{{ route('dashboard') }}" variant="ghost">
-                            Cancelar
-                        </flux:button>
-                    </div>
-                @endif
-            </flux:card>
-        @endif
-    </div>
+            @if(count($transacoes) > 0)
+                <div class="flex flex-col gap-2 border-t border-base-300 bg-base-200/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">
+                    <a href="{{ route('dashboard') }}" wire:navigate class="btn btn-ghost min-h-12">
+                        Cancelar
+                    </a>
+                    <button type="button" wire:click="importar" wire:loading.attr="disabled" class="btn btn-primary min-h-12">
+                        <span wire:loading wire:target="importar" class="loading loading-spinner loading-sm" aria-hidden="true"></span>
+                        Confirmar Importação
+                    </button>
+                </div>
+            @endif
+        </section>
+    @endif
 </div>

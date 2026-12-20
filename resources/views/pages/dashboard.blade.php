@@ -4,17 +4,24 @@ use App\Enums\Perfil;
 use App\Models\Associacao;
 use App\Models\Contato;
 use App\Models\Membro;
+use App\Models\MensagemEnvio;
 use App\Models\Ofx;
 use App\Models\Resumo;
 use App\Models\Transacao;
+use App\Services\PhoneService;
 use Carbon\Carbon;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Title;
 use Livewire\Volt\Component;
+use Livewire\WithPagination;
 
 new #[Title('Painel')] class extends Component
 {
+    use WithPagination;
+
     public ?int $selectedImportId = null;
 
     public $selectedAssociacaoId = null;
@@ -22,6 +29,16 @@ new #[Title('Painel')] class extends Component
     public ?int $selectedYear = null;
 
     public ?int $selectedMonth = null;
+
+    // Busca, filtros e paginação da tabela de pagadores
+    public string $buscaPagador = '';
+
+    public string $filtroSituacao = 'todos';
+
+    public string $ordenacao = 'situacao';
+
+    // Detalhes mensais do pagador (sheet)
+    public ?array $pagadorDetalhe = null;
 
     // Member contact properties
     public string $contactName = '';
@@ -71,6 +88,235 @@ new #[Title('Painel')] class extends Component
     public function updatedSelectedImportId(): void
     {
         $this->redirect(route('dashboard', ['import' => $this->selectedImportId]), navigate: true);
+    }
+
+    public function updatedSelectedAssociacaoId(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedSelectedYear(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedSelectedMonth(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedBuscaPagador(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedFiltroSituacao(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatedOrdenacao(): void
+    {
+        $this->resetPage();
+    }
+
+    public function abrirDetalhesPagador(string $chave): void
+    {
+        $user = auth()->user();
+        if (! $user->isAdmin() && ! $user->isDiretor()) {
+            return;
+        }
+
+        $ano = (int) ($this->selectedYear ?: date('Y'));
+        $associacaoFiltro = $user->isAdmin() ? $this->selectedAssociacaoId : $user->getMembroAssociacaoId();
+
+        $nomesMeses = [
+            1 => 'Janeiro', 2 => 'Fevereiro', 3 => 'Março', 4 => 'Abril',
+            5 => 'Maio', 6 => 'Junho', 7 => 'Julho', 8 => 'Agosto',
+            9 => 'Setembro', 10 => 'Outubro', 11 => 'Novembro', 12 => 'Dezembro',
+        ];
+
+        $resumosQuery = Resumo::withoutGlobalScope('associacao')->where('num_ano', $ano);
+        if ($associacaoFiltro) {
+            $resumosQuery->whereHas('ofx', function ($q) use ($associacaoFiltro) {
+                $q->withoutGlobalScope('associacao')->where('idt_associacao', $associacaoFiltro);
+            });
+        }
+
+        $mensagensEnviadas = [];
+
+        if ($chave === 'avulso') {
+            $resumos = $resumosQuery->whereNull('idt_membro')->get();
+            $nome = 'Transações Avulsas / Não Identificadas';
+            $situacao = 'Não identificado';
+            $membroId = null;
+            $isAprovado = false;
+            $isMember = false;
+            $urlMapa = null;
+            $urlFotoPortao = null;
+        } elseif (str_starts_with($chave, 'membro-')) {
+            $membroId = (int) substr($chave, 7);
+            $membroQuery = Membro::withoutGlobalScope('associacao')->with('associacao')->where('idt_membro', $membroId);
+            if (! $user->isAdmin()) {
+                $associacaoId = $user->getMembroAssociacaoId();
+                if ($associacaoId === null) {
+                    return;
+                }
+                $membroQuery->where('idt_associacao', $associacaoId);
+            }
+            $membro = $membroQuery->first();
+
+            if (! $membro && ! $user->isAdmin()) {
+                return;
+            }
+
+            $resumos = $resumosQuery->where('idt_membro', $membroId)->get();
+            $isAprovado = (bool) $membro?->ind_aprovado;
+            $isMember = true;
+            $urlMapa = $isAprovado ? $membro?->urlMapa() : null;
+            $urlFotoPortao = $isAprovado ? $membro?->urlFotoPortao() : null;
+
+            if (! $membro) {
+                $nome = 'Membro Excluído (Inativo)';
+                $situacao = 'Inativo';
+            } elseif (! $membro->ind_aprovado) {
+                $nome = $membro->nom_membro.' (Inativo)';
+                $situacao = 'Inativo';
+            } else {
+                $nome = $membro->nom_membro;
+                $situacao = $this->calcularSituacaoMembro($membro, $resumos, $ano);
+            }
+
+            if ($membro) {
+                $telefoneLimpo = PhoneService::clean($membro->tel_membro);
+                $mensagensEnviadas = MensagemEnvio::with('mensagem')
+                    ->where('ind_enviado', true)
+                    ->whereHas('mensagem', function ($q) use ($membro) {
+                        $q->where('idt_associacao', $membro->idt_associacao);
+                    })
+                    ->where(function ($q) use ($membro, $telefoneLimpo) {
+                        $q->where('nom_destinatario', $membro->nom_membro);
+                        if ($telefoneLimpo) {
+                            $q->orWhere('tel_destinatario', $telefoneLimpo);
+                        }
+                    })
+                    ->orderByDesc('dat_envio')
+                    ->orderByDesc('idt_mensagem_envio')
+                    ->get()
+                    ->map(fn (MensagemEnvio $envio) => [
+                        'id' => $envio->idt_mensagem_envio,
+                        'mensagem_id' => $envio->idt_mensagem,
+                        'titulo' => $envio->mensagem?->nom_campanha ?? 'Mensagem sem título',
+                        'data' => $envio->dat_envio?->format('d/m/Y H:i') ?? $envio->updated_at?->format('d/m/Y H:i') ?? '—',
+                    ])
+                    ->values()
+                    ->all();
+            }
+        } else {
+            return;
+        }
+
+        $meses = [];
+        $total = 0.0;
+        $mesesPagos = 0;
+
+        for ($m = 1; $m <= 12; $m++) {
+            $valor = (float) $resumos->where('num_mes', $m)->sum('val_total');
+            $pago = $valor > 0;
+            if ($pago) {
+                $mesesPagos++;
+            }
+            $total += $valor;
+            $meses[] = [
+                'num_mes' => $m,
+                'nome' => $nomesMeses[$m],
+                'sigla' => substr($nomesMeses[$m], 0, 3),
+                'value' => $valor,
+                'has_payment' => $pago,
+            ];
+        }
+
+        $this->pagadorDetalhe = [
+            'chave' => $chave,
+            'nome' => $nome,
+            'ano' => $ano,
+            'situacao' => $situacao,
+            'total' => $total,
+            'meses_pagos' => $mesesPagos,
+            'membro_id' => $membroId,
+            'is_member' => $isMember,
+            'is_aprovado' => $isAprovado,
+            'url_mapa' => $urlMapa,
+            'url_foto_portao' => $urlFotoPortao,
+            'meses' => $meses,
+            'mensagens_enviadas' => $mensagensEnviadas,
+        ];
+
+        $this->dispatch('open-modal', name: 'pagador-detalhe-modal');
+    }
+
+    private function obterTaxaVigente(?Associacao $associacao, array &$cache): mixed
+    {
+        if (! $associacao) {
+            return null;
+        }
+
+        $assocId = $associacao->idt_associacao;
+        if (! array_key_exists($assocId, $cache)) {
+            $cache[$assocId] = $associacao->getTaxaVigenteEm();
+        }
+
+        return $cache[$assocId];
+    }
+
+    private function calcularSituacaoMembro(Membro $membro, $resumosMembro, int $selectedYear, array &$taxasCache = []): string
+    {
+        $isHonorario = $membro->tip_associado === Perfil::HONORARIO || $membro->tip_associado?->value === 'honorario';
+        if ($isHonorario) {
+            return 'Isento';
+        }
+
+        $taxaVigente = $this->obterTaxaVigente($membro->associacao, $taxasCache);
+        $valTaxa = (float) ($taxaVigente?->val_taxa ?? 0);
+        $valAnual = (float) ($taxaVigente?->val_anual ?? 0);
+        $totalPago = (float) $resumosMembro->sum('val_total');
+
+        if ($valAnual > 0 && $totalPago >= $valAnual) {
+            return 'Adimplente';
+        }
+
+        $currentYear = (int) date('Y');
+        $currentMonth = (int) date('n');
+        $monthsToConsider = $selectedYear === $currentYear ? $currentMonth : 12;
+
+        $dataAdesao = $membro->dat_adesao ? Carbon::parse($membro->dat_adesao) : $membro->created_at;
+        $dataInicioAssoc = $membro->associacao?->dat_inicio_cobranca
+            ? Carbon::parse($membro->associacao->dat_inicio_cobranca)
+            : Carbon::create(2025, 1, 1);
+
+        $dataInicioObrigacao = ($dataAdesao && $dataAdesao->greaterThan($dataInicioAssoc))
+            ? $dataAdesao
+            : $dataInicioAssoc;
+
+        $startYear = (int) $dataInicioObrigacao->format('Y');
+        $startMonth = (int) $dataInicioObrigacao->format('n');
+
+        $mesesDevidos = 0;
+        if ($selectedYear >= $startYear) {
+            for ($m = 1; $m <= $monthsToConsider; $m++) {
+                if ($startYear < $selectedYear || ($startYear === $selectedYear && $startMonth <= $m)) {
+                    $mesesDevidos++;
+                }
+            }
+        }
+
+        $valorEsperado = $mesesDevidos * $valTaxa;
+
+        if ($valTaxa > 0) {
+            return $totalPago >= $valorEsperado ? 'Adimplente' : 'Inadimplente';
+        }
+
+        return $totalPago > 0 ? 'Adimplente' : 'Inadimplente';
     }
 
     public function abrirFotoPortao(int $membroId): void
@@ -144,9 +390,9 @@ new #[Title('Painel')] class extends Component
             }
         }
         if ($enviouTelegram) {
-            Flux::toast(variant: 'success', text: 'Mensagem enviada com sucesso!');
+            $this->dispatch('toast', variant: 'success', message: 'Mensagem enviada com sucesso!');
         } else {
-            Flux::toast(variant: 'warning', text: 'Mensagem registrada. (Falha temporária ao enviar ao Telegram)');
+            $this->dispatch('toast', variant: 'warning', message: 'Mensagem registrada. (Falha temporária ao enviar ao Telegram)');
         }
         $this->reset(['contactMessage']);
     }
@@ -155,7 +401,7 @@ new #[Title('Painel')] class extends Component
     {
         $user = auth()->user();
         if (! $user->isAdmin() && ! $user->isDiretor()) {
-            Flux::toast(variant: 'danger', text: 'Sem permissão.');
+            $this->dispatch('toast', variant: 'error', message: 'Sem permissão.');
 
             return;
         }
@@ -209,10 +455,10 @@ new #[Title('Painel')] class extends Component
             }
 
             DB::commit();
-            Flux::toast(variant: 'success', text: "Atualização concluída: {$totalTransacoesAfetadas} transações vinculadas.");
+            $this->dispatch('toast', variant: 'success', message: "Atualização concluída: {$totalTransacoesAfetadas} transações vinculadas.");
         } catch (Exception $e) {
             DB::rollBack();
-            Flux::toast(variant: 'danger', text: 'Erro ao atualizar pagamentos: '.$e->getMessage());
+            $this->dispatch('toast', variant: 'error', message: 'Erro ao atualizar pagamentos: '.$e->getMessage());
         }
     }
 
@@ -359,6 +605,7 @@ new #[Title('Painel')] class extends Component
         $totalAdimplentes = 0;
         $totalInadimplentes = 0;
         $totalIsentos = 0;
+        $taxasPorAssociacao = [];
 
         foreach ($membrosAtivos as $membro) {
             $isHonorario = $membro->tip_associado === Perfil::HONORARIO || $membro->tip_associado?->value === 'honorario';
@@ -368,7 +615,7 @@ new #[Title('Painel')] class extends Component
                 continue;
             }
 
-            $taxaVigente = $membro->associacao?->getTaxaVigenteEm();
+            $taxaVigente = $this->obterTaxaVigente($membro->associacao, $taxasPorAssociacao);
             $valTaxa = (float) ($taxaVigente?->val_taxa ?? 0);
             $valAnual = (float) ($taxaVigente?->val_anual ?? 0);
 
@@ -415,7 +662,7 @@ new #[Title('Painel')] class extends Component
             }
         }
 
-        // 3. Tabela de Acompanhamento Mensal
+        // 3. Acompanhamento Mensal por Pagador (totais globais + lista paginada)
         $dadosDashboard = [];
         $mesesDisponiveis = collect();
         $totaisPorMes = [];
@@ -431,6 +678,8 @@ new #[Title('Painel')] class extends Component
                 'num_ano' => $selectedYear,
                 'num_mes' => $m,
                 'nom_mes' => substr($nomesMeses[$m], 0, 3),
+                'nom_completo' => $nomesMeses[$m],
+                'letra' => mb_substr($nomesMeses[$m], 0, 1),
             ]);
             $totaisPorMes[$selectedYear.'-'.$m] = ['total' => 0, 'identificado' => 0];
         }
@@ -439,6 +688,7 @@ new #[Title('Painel')] class extends Component
         $resumosAvulsos = $resumosAnoCollection->whereNull('idt_membro');
         if ($resumosAvulsos->isNotEmpty()) {
             $linha = [
+                'chave' => 'avulso',
                 'nome' => 'Transações Avulsas / Não Identificadas',
                 'membro_id' => null,
                 'is_member' => false,
@@ -446,15 +696,20 @@ new #[Title('Painel')] class extends Component
                 'url_mapa' => null,
                 'url_foto_portao' => null,
                 'meses' => [],
+                'meses_pagos' => 0,
                 'total' => 0,
                 'situacao' => 'Adimplente',
             ];
             foreach ($mesesDisponiveis as $mesRef) {
-                $valor = $resumosAvulsos->where('num_mes', $mesRef->num_mes)->sum('val_total');
+                $valor = (float) $resumosAvulsos->where('num_mes', $mesRef->num_mes)->sum('val_total');
+                $pago = $valor > 0;
+                if ($pago) {
+                    $linha['meses_pagos']++;
+                }
                 $linha['meses'][] = [
                     'key' => $mesRef->num_ano.'-'.$mesRef->num_mes,
                     'value' => $valor,
-                    'has_payment' => $valor > 0,
+                    'has_payment' => $pago,
                 ];
                 $linha['total'] += $valor;
                 $totaisPorMes[$mesRef->num_ano.'-'.$mesRef->num_mes]['total'] += $valor;
@@ -467,6 +722,7 @@ new #[Title('Painel')] class extends Component
             $resumosMembro = $resumosAnoCollection->where('idt_membro', $membroId);
 
             $linha = [
+                'chave' => 'membro-'.$membroId,
                 'nome' => $membro->nom_membro,
                 'membro_id' => $membroId,
                 'is_member' => true,
@@ -474,44 +730,23 @@ new #[Title('Painel')] class extends Component
                 'url_mapa' => $membro->urlMapa(),
                 'url_foto_portao' => $membro->urlFotoPortao(),
                 'meses' => [],
+                'meses_pagos' => 0,
                 'total' => 0,
                 'situacao' => 'Adimplente',
             ];
 
-            $isHonorario = $membro->tip_associado === Perfil::HONORARIO || $membro->tip_associado?->value === 'honorario';
-            $taxaVigente = $membro->associacao?->getTaxaVigenteEm();
-            $valTaxa = (float) ($taxaVigente?->val_taxa ?? 0);
-            $valAnual = (float) ($taxaVigente?->val_anual ?? 0);
-
-            $dataAdesao = $membro->dat_adesao ? Carbon::parse($membro->dat_adesao) : $membro->created_at;
-            $dataInicioAssoc = $membro->associacao?->dat_inicio_cobranca
-                ? Carbon::parse($membro->associacao->dat_inicio_cobranca)
-                : Carbon::create(2025, 1, 1);
-
-            $dataInicioObrigacao = ($dataAdesao && $dataAdesao->greaterThan($dataInicioAssoc))
-                ? $dataAdesao
-                : $dataInicioAssoc;
-
-            $startYear = (int) $dataInicioObrigacao->format('Y');
-            $startMonth = (int) $dataInicioObrigacao->format('n');
-
-            $mesesDevidos = 0;
-            if ($selectedYear >= $startYear) {
-                for ($m = 1; $m <= $monthsToConsider; $m++) {
-                    if ($startYear < $selectedYear || ($startYear === $selectedYear && $startMonth <= $m)) {
-                        $mesesDevidos++;
-                    }
-                }
-            }
-
             foreach ($mesesDisponiveis as $mesRef) {
                 $m = $mesRef->num_mes;
                 $valor = (float) $resumosMembro->where('num_mes', $m)->sum('val_total');
+                $pago = $valor > 0;
+                if ($pago) {
+                    $linha['meses_pagos']++;
+                }
 
                 $linha['meses'][] = [
                     'key' => $mesRef->num_ano.'-'.$mesRef->num_mes,
                     'value' => $valor,
-                    'has_payment' => $valor > 0,
+                    'has_payment' => $pago,
                 ];
                 $linha['total'] += $valor;
 
@@ -519,17 +754,7 @@ new #[Title('Painel')] class extends Component
                 $totaisPorMes[$mesRef->num_ano.'-'.$mesRef->num_mes]['identificado'] += $valor;
             }
 
-            $valorEsperado = $mesesDevidos * $valTaxa;
-
-            if ($isHonorario) {
-                $linha['situacao'] = 'Isento';
-            } elseif ($valAnual > 0 && $linha['total'] >= $valAnual) {
-                $linha['situacao'] = 'Adimplente';
-            } elseif ($valTaxa > 0) {
-                $linha['situacao'] = ($linha['total'] >= $valorEsperado) ? 'Adimplente' : 'Inadimplente';
-            } else {
-                $linha['situacao'] = ($linha['total'] > 0) ? 'Adimplente' : 'Inadimplente';
-            }
+            $linha['situacao'] = $this->calcularSituacaoMembro($membro, $resumosMembro, $selectedYear, $taxasPorAssociacao);
 
             $dadosDashboard[] = $linha;
         }
@@ -540,6 +765,7 @@ new #[Title('Painel')] class extends Component
             $membroInativo = Membro::withoutGlobalScope('associacao')->find($membroId);
             $aprovadoInativo = (bool) $membroInativo?->ind_aprovado;
             $linha = [
+                'chave' => 'membro-'.$membroId,
                 'nome' => ($membroInativo ? $membroInativo->nom_membro : 'Membro Excluído').' (Inativo)',
                 'membro_id' => $membroId,
                 'is_member' => true,
@@ -547,16 +773,21 @@ new #[Title('Painel')] class extends Component
                 'url_mapa' => $aprovadoInativo ? $membroInativo->urlMapa() : null,
                 'url_foto_portao' => $aprovadoInativo ? $membroInativo->urlFotoPortao() : null,
                 'meses' => [],
+                'meses_pagos' => 0,
                 'total' => 0,
                 'situacao' => 'Inativo',
             ];
             foreach ($mesesDisponiveis as $mesRef) {
                 $m = $mesRef->num_mes;
-                $valor = $resumosMembro->where('num_mes', $m)->sum('val_total');
+                $valor = (float) $resumosMembro->where('num_mes', $m)->sum('val_total');
+                $pago = $valor > 0;
+                if ($pago) {
+                    $linha['meses_pagos']++;
+                }
                 $linha['meses'][] = [
                     'key' => $mesRef->num_ano.'-'.$mesRef->num_mes,
                     'value' => $valor,
-                    'has_payment' => $valor > 0,
+                    'has_payment' => $pago,
                 ];
                 $linha['total'] += $valor;
                 $totaisPorMes[$mesRef->num_ano.'-'.$mesRef->num_mes]['total'] += $valor;
@@ -564,6 +795,83 @@ new #[Title('Painel')] class extends Component
             }
             $dadosDashboard[] = $linha;
         }
+
+        // Contadores de situação sobre TODO o conjunto do ano
+        $colecaoCompleta = collect($dadosDashboard);
+        $contadoresSituacao = [
+            'todos' => $colecaoCompleta->count(),
+            'inadimplente' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Inadimplente')->count(),
+            'adimplente' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Adimplente')->count(),
+            'isento' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Isento')->count(),
+            'inativo' => $colecaoCompleta->where('situacao', 'Inativo')->count(),
+            'nao_identificado' => $colecaoCompleta->where('is_member', false)->count(),
+        ];
+
+        // Filtro por situação
+        $colecaoFiltrada = match ($this->filtroSituacao) {
+            'inadimplente' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Inadimplente'),
+            'adimplente' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Adimplente'),
+            'isento' => $colecaoCompleta->where('is_member', true)->where('situacao', 'Isento'),
+            'inativo' => $colecaoCompleta->where('situacao', 'Inativo'),
+            'nao_identificado' => $colecaoCompleta->where('is_member', false),
+            default => $colecaoCompleta,
+        };
+
+        // Busca por nome
+        $termoBusca = trim($this->buscaPagador);
+        if ($termoBusca !== '') {
+            $termoLower = Str::lower($termoBusca);
+            $colecaoFiltrada = $colecaoFiltrada->filter(
+                fn (array $row) => str_contains(Str::lower($row['nome']), $termoLower)
+            );
+        }
+
+        // Ordenação
+        $prioridadeSituacao = function (array $row): int {
+            if (! $row['is_member']) {
+                return 1;
+            }
+
+            return match ($row['situacao']) {
+                'Inadimplente' => 0,
+                'Adimplente' => 2,
+                'Isento' => 3,
+                'Inativo' => 4,
+                default => 5,
+            };
+        };
+
+        $colecaoOrdenada = match ($this->ordenacao) {
+            'nome' => $colecaoFiltrada->sortBy(fn (array $row) => Str::lower($row['nome'])),
+            'total_desc' => $colecaoFiltrada->sortBy([
+                ['total', 'desc'],
+                fn (array $a, array $b) => strcmp(Str::lower($a['nome']), Str::lower($b['nome'])),
+            ]),
+            'total_asc' => $colecaoFiltrada->sortBy([
+                ['total', 'asc'],
+                fn (array $a, array $b) => strcmp(Str::lower($a['nome']), Str::lower($b['nome'])),
+            ]),
+            default => $colecaoFiltrada->sortBy(
+                fn (array $row) => sprintf('%d-%s', $prioridadeSituacao($row), Str::lower($row['nome']))
+            ),
+        };
+
+        $porPagina = 20;
+        $totalFiltrados = $colecaoOrdenada->count();
+        $paginaAtual = max(1, (int) $this->getPage());
+        $ultimaPagina = max(1, (int) ceil($totalFiltrados / $porPagina));
+        if ($paginaAtual > $ultimaPagina) {
+            $paginaAtual = $ultimaPagina;
+            $this->setPage($paginaAtual);
+        }
+
+        $pagadoresPaginados = new LengthAwarePaginator(
+            $colecaoOrdenada->forPage($paginaAtual, $porPagina)->values(),
+            $totalFiltrados,
+            $porPagina,
+            $paginaAtual,
+            ['path' => request()->url(), 'pageName' => 'page']
+        );
 
         // Indicador de duplicidades pendentes (Req 9.2/9.3/9.4).
         $duplicidadesPendentes = null;
@@ -587,6 +895,8 @@ new #[Title('Painel')] class extends Component
             'isAdmin' => $isAdmin,
             'selectedAssociacao' => $selectedAssociacao,
             'dadosDashboard' => $dadosDashboard,
+            'pagadoresPaginados' => $pagadoresPaginados,
+            'contadoresSituacao' => $contadoresSituacao,
             'mesesDisponiveis' => $mesesDisponiveis,
             'totaisPorMes' => $totaisPorMes,
             'totalRecebido' => $totalRecebido,
@@ -603,633 +913,1132 @@ new #[Title('Painel')] class extends Component
     }
 }; ?>
 
-    <div class="flex h-full w-full flex-1 flex-col gap-6 p-6" x-data="{}" x-on:open-wa-link.window="window.open($event.detail.url, '_blank')">
+<div
+    class="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 p-4 sm:gap-6 sm:p-6"
+    x-data="{}"
+    x-on:open-wa-link.window="window.open($event.detail.url, '_blank')"
+>
+    @if($isMembroDashboard)
+        @if(! $membro)
+            {{-- Membro não vinculado --}}
+            <x-ui.page-header
+                eyebrow="Associação"
+                title="Minha Associação"
+                subtitle="Solicite a vinculação do seu cadastro à sua associação."
+                icon="building-office-2"
+            />
 
-        {{-- Toast alerts --}}
-        @persist('toast')
-            <flux:toast.group>
-                <flux:toast />
-            </flux:toast.group>
-        @endpersist
-
-        @if($isMembroDashboard)
-            <div class="pc-page">
-                @if(!$membro)
-                    {{-- ── Membro não encontrado ── --}}
-                    <div class="pc-page-header">
-                        <div>
-                            <div class="pc-label" style="margin-bottom:0.4rem">Associação</div>
-                            <h1 class="pc-page-title">Minha Associação</h1>
-                        </div>
+            <div class="mx-auto w-full max-w-xl space-y-5">
+                <div role="alert" class="alert alert-warning items-start">
+                    <x-heroicon-o-exclamation-triangle class="size-5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div class="min-w-0">
+                        <h2 class="font-bold">Cadastro não localizado</h2>
+                        <p class="mt-0.5 text-sm">
+                            O e-mail <strong>{{ auth()->user()->email }}</strong> não está vinculado a nenhum membro. Envie uma solicitação abaixo.
+                        </p>
                     </div>
+                </div>
 
-                    <div style="max-width:560px;margin:0 auto">
-                        <div class="pc-alert warning" style="margin-bottom:1.5rem">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                            <div>
-                                <strong>Cadastro não localizado</strong><br>
-                                <span style="font-size:0.8125rem">O e-mail <strong>{{ auth()->user()->email }}</strong> não está vinculado a nenhum membro. Envie uma solicitação abaixo.</span>
-                            </div>
-                        </div>
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-4 p-4 sm:p-6">
+                        <h2 class="card-title flex items-center gap-2 text-sm font-bold uppercase tracking-wider text-base-content/70">
+                            <x-heroicon-o-envelope class="size-5 text-secondary" aria-hidden="true" />
+                            Solicitar registro de associado
+                        </h2>
 
-                        <div class="pc-card">
-                            <div class="pc-card-header">
-                                <span class="pc-card-title">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-                                    Solicitar registro de associado
-                                </span>
-                            </div>
-                            <div class="pc-card-body">
-                                <form wire:submit="submitContact" style="display:flex;flex-direction:column;gap:1rem">
-                                    <flux:input label="Seu nome" wire:model="contactName" />
-                                    <flux:input label="Seu e-mail" wire:model="contactEmail" disabled />
-                                    <x-select-associacao label="Associação" wire:model="contactAssociacaoId" placeholder="Selecione a associação..." disabled />
-                                    <flux:textarea label="Mensagem para a administração" wire:model="contactMessage" rows="4" placeholder="Olá, gostaria de solicitar a vinculação do meu e-mail à minha conta de associado..." />
-                                    <button type="submit" class="pc-btn pc-btn-primary" style="width:100%;justify-content:center">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                                        Enviar solicitação
-                                    </button>
-                                </form>
-                            </div>
-                        </div>
+                        <form wire:submit="submitContact" class="flex flex-col gap-3">
+                            <x-ui.input
+                                label="Seu nome"
+                                wire:model="contactName"
+                                required
+                            />
+                            <x-ui.input
+                                label="Seu e-mail"
+                                type="email"
+                                wire:model="contactEmail"
+                                disabled
+                            />
+                            <x-select-associacao
+                                label="Associação"
+                                wire:model="contactAssociacaoId"
+                                placeholder="Selecione a associação..."
+                                disabled
+                            />
+                            <x-ui.textarea
+                                label="Mensagem para a administração"
+                                wire:model="contactMessage"
+                                rows="4"
+                                placeholder="Olá, gostaria de solicitar a vinculação do meu e-mail à minha conta de associado..."
+                                required
+                            />
+                            <button
+                                type="submit"
+                                wire:loading.attr="disabled"
+                                class="btn btn-primary mt-2 min-h-12 w-full"
+                            >
+                                <x-heroicon-o-paper-airplane class="size-5" aria-hidden="true" />
+                                <span wire:loading.remove wire:target="submitContact">Enviar solicitação</span>
+                                <span wire:loading wire:target="submitContact">Enviando...</span>
+                            </button>
+                        </form>
                     </div>
+                </div>
+            </div>
+        @elseif(! $membro->ind_aprovado)
+            {{-- Vinculação pendente de aprovação --}}
+            <x-ui.page-header
+                eyebrow="Associação"
+                title="Minha Associação"
+                icon="clock"
+            />
 
-                @elseif(!$membro->ind_aprovado)
-                    {{-- ── Vinculação pendente de aprovação ── --}}
-                    <div class="pc-page-header">
-                        <div>
-                            <div class="pc-label" style="margin-bottom:0.4rem">Associação</div>
-                            <h1 class="pc-page-title">Minha Associação</h1>
-                        </div>
+            <div class="mx-auto w-full max-w-xl">
+                <div role="alert" class="alert alert-warning items-start">
+                    <x-heroicon-o-information-circle class="size-5 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div class="min-w-0">
+                        <h2 class="font-bold">Aprovação Pendente</h2>
+                        <p class="mt-0.5 text-sm">
+                            Sua vinculação à associação <strong>{{ $membro->associacao?->nom_associacao }}</strong> está aguardando aprovação de um diretor ou administrador. Por favor, aguarde a liberação do seu cadastro.
+                        </p>
                     </div>
+                </div>
+            </div>
+        @else
+            {{-- Associado aprovado --}}
+            <x-ui.page-header
+                eyebrow="Associação"
+                :title="$membro->associacao?->nom_associacao ?? 'Minha Associação'"
+                :subtitle="'Membro desde '.$membro->created_at->format('M/Y')"
+                icon="home"
+            />
 
-                    <div style="max-width:560px;margin:0 auto">
-                        <div class="pc-alert warning" style="margin-bottom:1.5rem">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                            <div>
-                                <strong>Aprovação Pendente</strong><br>
-                                <span style="font-size:0.8125rem">Sua vinculação à associação <strong>{{ $membro->associacao?->nom_associacao }}</strong> está aguardando aprovação de um diretor ou administrador. Por favor, aguarde a liberação do seu cadastro.</span>
-                            </div>
-                        </div>
-                    </div>
+            <div class="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:items-start">
+                {{-- Coluna lateral (sobe no mobile para destacar situação financeira) --}}
+                <div class="order-1 space-y-4 lg:order-2">
+                    {{-- Situação financeira --}}
+                    <section class="card border border-base-300 bg-base-100" aria-labelledby="titulo-situacao-financeira">
+                        <div class="card-body gap-4 p-4 sm:p-5">
+                            <h2 id="titulo-situacao-financeira" class="text-xs font-bold uppercase tracking-wider text-base-content/60">
+                                Situação financeira
+                            </h2>
 
-                @else
-                    {{-- ── Associado encontrado ── --}}
-                    <div class="pc-page-header">
-                        <div style="display:flex;align-items:center;gap:1rem">
-                            <div>
-                                <div class="pc-label" style="margin-bottom:0.2rem">Associação</div>
-                                <h1 class="pc-page-title" style="font-size:1.4rem">{{ $membro->associacao?->nom_associacao }}</h1>
-                                <p class="pc-page-subtitle">Membro desde {{ $membro->created_at->format('M/Y') }}</p>
-                            </div>
-                        </div>
-                        <div style="display:flex;align-items:center;gap:0.5rem">
-                        </div>
-                    </div>
-
-                    <div class="assoc-grid" style="display:grid;grid-template-columns:1fr 280px;gap:1.5rem;align-items:start">
-                        {{-- ── Conteúdo principal ── --}}
-                        <div style="display:flex;flex-direction:column;gap:1.25rem">
-                            @if($todosResumos->isEmpty())
-                                <div class="pc-card">
-                                    <div class="pc-empty" style="padding:2.5rem 1.5rem">
-                                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                                        <p>Nenhum registro de mensalidade encontrado para você até o momento.</p>
+                            @if($resumosPendentes->count() > 0)
+                                @php $totalPendente = $resumosPendentes->sum('val_total'); @endphp
+                                <div class="flex items-start gap-3">
+                                    <div class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-error/15 text-error">
+                                        <x-heroicon-o-exclamation-triangle class="size-6" aria-hidden="true" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Status</p>
+                                        <p class="text-base font-bold text-error">Pendente de pagamento</p>
+                                        <p class="text-xs text-base-content/70">{{ $resumosPendentes->count() }} pendência(s)</p>
                                     </div>
                                 </div>
-                            @else
-                                <div class="pc-card">
-                                    <div class="pc-card-header">
-                                        <span class="pc-card-title">Minhas Mensalidades</span>
-                                    </div>
-                                    <div class="pc-card-body" style="padding:0">
-                                        <div style="overflow-x:auto">
-                                            <table class="pc-table">
-                                                <thead>
-                                                    <tr>
-                                                        <th>Competência</th>
-                                                        <th>Ano</th>
-                                                        <th style="text-align:right">Valor</th>
-                                                        <th style="text-align:center">Status</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    @foreach($todosResumos as $r)
-                                                        <tr>
-                                                            <td style="font-weight:600;color:var(--pc-text)">{{ $r->num_mes }}/{{ $r->num_ano }}</td>
-                                                            <td>{{ $r->num_ano }}</td>
-                                                            <td style="text-align:right;font-weight:600;color:var(--pc-text)">R$ {{ number_format($r->val_total, 2, ',', '.') }}</td>
-                                                            <td style="text-align:center">
-                                                                @if($r->ind_pago)
-                                                                    <span class="pc-badge green">Pago</span>
-                                                                @else
-                                                                    <span class="pc-badge red">Pendente</span>
-                                                                @endif
-                                                            </td>
-                                                        </tr>
-                                                    @endforeach
-                                                </tbody>
-                                            </table>
+
+                                <div class="space-y-2 border-t border-base-300 pt-4">
+                                    <p class="text-sm font-bold text-base-content">Realize o pagamento</p>
+                                    <p class="text-xs text-base-content/70">Valor total em aberto</p>
+                                    <p class="text-2xl font-extrabold tabular-nums text-error">
+                                        R$ {{ number_format($totalPendente, 2, ',', '.') }}
+                                    </p>
+
+                                    @if($membro->associacao?->chave_pix)
+                                        <div
+                                            class="mt-3 rounded-lg border border-base-300 bg-base-200 p-3"
+                                            x-data="{ copiado: false, chave: @js($membro->associacao->chave_pix) }"
+                                        >
+                                            <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">
+                                                Chave PIX para pagamento
+                                            </p>
+                                            <p class="mt-1 break-all text-sm font-semibold text-base-content select-all">
+                                                {{ $membro->associacao->chave_pix }}
+                                            </p>
+                                            <button
+                                                type="button"
+                                                @click="navigator.clipboard?.writeText(chave); copiado = true; setTimeout(() => copiado = false, 2000)"
+                                                class="btn btn-outline btn-sm mt-2 min-h-10 w-full"
+                                            >
+                                                <x-heroicon-o-clipboard-document class="size-4" aria-hidden="true" />
+                                                <span x-text="copiado ? 'Chave copiada!' : 'Copiar chave PIX'">Copiar chave PIX</span>
+                                            </button>
                                         </div>
+                                    @endif
+                                </div>
+                            @else
+                                <div class="flex items-start gap-3">
+                                    <div class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-success/15 text-success">
+                                        <x-heroicon-o-check-circle class="size-6" aria-hidden="true" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Status</p>
+                                        <p class="text-base font-bold text-success">Regularizado</p>
+                                        <p class="text-xs text-base-content/70">Sem débitos pendentes</p>
                                     </div>
                                 </div>
                             @endif
                         </div>
+                    </section>
 
-                        {{-- ── Sidebar ── --}}
-                        <div style="display:flex;flex-direction:column;gap:1.25rem">
-
-                            {{-- Status financeiro --}}
-                            <div class="pc-card">
-                                <div class="pc-card-header">
-                                    <span class="pc-card-title">Situação financeira</span>
-                                </div>
-                                <div class="pc-card-body">
-                                    @if($resumosPendentes->count() > 0)
-                                        @php $totalPendente = $resumosPendentes->sum('val_total'); @endphp
-                                        <div style="display:flex;align-items:center;gap:0.875rem">
-                                            <div class="pc-stat-icon red" style="width:40px;height:40px;border-radius:9px">
-                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                                            </div>
-                                            <div>
-                                                <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Status</div>
-                                                <div style="font-size:1rem;font-weight:700;color:var(--pc-red)">Pendente de pagamento</div>
-                                                <div style="font-size:0.78rem;color:var(--pc-subtle)">{{ $resumosPendentes->count() }} pendência(s)</div>
-                                            </div>
-                                        </div>
-                                        <div style="margin-top:0.875rem;padding-top:0.875rem;border-top:1px solid var(--pc-border)">
-                                            <div style="font-size:0.875rem;font-weight:700;color:var(--pc-text);margin-bottom:0.25rem">Realize o pagamento</div>
-                                            <div style="font-size:0.78rem;color:var(--pc-subtle);margin-bottom:0.5rem">Valor total em aberto</div>
-                                            <div style="font-size:1.25rem;font-weight:800;color:var(--pc-red)">R$ {{ number_format($totalPendente, 2, ',', '.') }}</div>
-                                            @if($membro->associacao?->chave_pix)
-                                                <div style="margin-top:0.75rem">
-                                                    <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">Chave PIX para pagamento</div>
-                                                    <div style="font-size:0.8125rem;font-weight:600;color:var(--pc-text);word-break:break-all;user-select:all">{{ $membro->associacao->chave_pix }}</div>
-                                                </div>
-                                            @endif
-                                        </div>
-                                    @else
-                                        <div style="display:flex;align-items:center;gap:0.875rem">
-                                            <div class="pc-stat-icon green" style="width:40px;height:40px;border-radius:9px">
-                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-                                            </div>
-                                            <div>
-                                                <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em">Status</div>
-                                                <div style="font-size:1rem;font-weight:700;color:var(--pc-green)">Regularizado</div>
-                                                <div style="font-size:0.78rem;color:var(--pc-subtle)">Sem débitos pendentes</div>
-                                            </div>
-                                        </div>
-                                    @endif
-                                </div>
+                    {{-- Perfil resumido --}}
+                    <section class="card border border-base-300 bg-base-100" aria-labelledby="titulo-perfil-membro">
+                        <div class="card-body gap-4 p-4 sm:p-5">
+                            <div class="flex items-center justify-between gap-2">
+                                <h2 id="titulo-perfil-membro" class="text-xs font-bold uppercase tracking-wider text-base-content/60">
+                                    Perfil
+                                </h2>
+                                <a
+                                    href="{{ route('profile.edit') }}"
+                                    wire:navigate
+                                    class="inline-flex min-h-9 items-center text-xs font-semibold text-info hover:underline"
+                                >
+                                    Editar Perfil
+                                </a>
                             </div>
 
-                            {{-- Perfil resumido --}}
-                            <div class="pc-card">
-                                <div class="pc-card-header" style="display: flex; justify-content: space-between; align-items: center;">
-                                    <span class="pc-card-title">Perfil</span>
-                                    <a href="/settings/profile" style="font-size: 0.75rem; color: var(--pc-primary); text-decoration: none; font-weight: 600;">Editar Perfil</a>
-                                </div>
-                                <div class="pc-card-body" style="display:flex;flex-direction:column;gap:0.875rem">
-                                    <div>
-                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">Tipo de associação</div>
-                                        <span class="pc-badge muted">{{ $membro->tip_associado->label() }}</span>
-                                    </div>
-                                    <div>
-                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.35rem">Nome registrado</div>
-                                        <div class="flex items-center gap-2.5">
-                                            @if($membro->urlFotoPortao())
-                                                <button
-                                                    type="button"
-                                                    wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
-                                                    title="Foto do portão cadastrada — clique para ampliar"
-                                                    aria-label="Ver foto do portão de {{ $membro->nom_membro }}"
-                                                    class="shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition hover:opacity-90"
-                                                >
-                                                    <img
-                                                        src="{{ $membro->urlFotoPortao() }}"
-                                                        alt="Foto do portão de {{ $membro->nom_membro }}"
-                                                        loading="lazy"
-                                                        class="h-10 w-10 object-cover"
-                                                    />
-                                                </button>
-                                            @else
-                                                <a
-                                                    href="{{ route('profile.edit') }}"
-                                                    wire:navigate
-                                                    title="Foto do portão não cadastrada — clique para enviar no perfil"
-                                                    aria-label="Foto do portão de {{ $membro->nom_membro }} não cadastrada"
-                                                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-[9px] font-medium text-neutral-400 hover:border-blue-400 hover:text-blue-500 dark:border-neutral-600 dark:bg-zinc-800/50 dark:text-neutral-500 transition"
-                                                >
-                                                    Sem foto
-                                                </a>
-                                            @endif
-                                            <div class="flex items-center gap-1.5 flex-wrap">
-                                                <span style="font-size:0.875rem;font-weight:600;color:var(--pc-text)">{{ $membro->nom_membro }}</span>
-                                                @if($membro->urlMapa())
-                                                    <a
-                                                        href="{{ $membro->urlMapa() }}"
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        title="Localização cadastrada — abrir no Google Maps"
-                                                        aria-label="Abrir localização de {{ $membro->nom_membro }} no Google Maps"
-                                                        class="inline-flex items-center justify-center rounded p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 transition"
-                                                    >
-                                                        <flux:icon name="map-pin" class="size-4" />
-                                                    </a>
-                                                @else
-                                                    <a
-                                                        href="{{ route('profile.edit') }}"
-                                                        wire:navigate
-                                                        title="Localização não cadastrada — clique para informar no perfil"
-                                                        aria-label="Localização de {{ $membro->nom_membro }} não cadastrada"
-                                                        class="inline-flex items-center justify-center rounded p-1 text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-400 transition"
-                                                    >
-                                                        <flux:icon name="map-pin" class="size-4" />
-                                                    </a>
-                                                @endif
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">E-mail</div>
-                                        <div style="font-size:0.8125rem;color:var(--pc-muted)">{{ $membro->eml_membro }}</div>
-                                    </div>
-                                    <div>
-                                        <div style="font-size:0.7rem;color:var(--pc-subtle);font-weight:600;text-transform:uppercase;letter-spacing:0.08em;margin-bottom:0.2rem">Membro desde</div>
-                                        <div style="font-size:0.8125rem;color:var(--pc-muted)">{{ $membro->created_at->format('d/m/Y') }}</div>
-                                    </div>
-                                </div>
-                            </div>
-
-                        </div>
-                    </div>
-
-                    <style>
-                        @media(max-width:768px){
-                            .assoc-grid{ grid-template-columns:1fr !important; }
-                        }
-                    </style>
-                @endif
-            </div>
-        @else
-            <div x-data="{ showFilters: false, showCards: false }">
-                <div class="flex gap-4 mb-4">
-                    <button @click="showFilters = !showFilters" class="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 transition-colors">
-                        <flux:icon name="funnel" class="size-4" />
-                        <span x-text="showFilters ? 'Ocultar Filtros' : 'Mostrar Filtros'">Mostrar Filtros</span>
-                    </button>
-                    <button @click="showCards = !showCards" class="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100 transition-colors">
-                        <flux:icon name="chart-pie" class="size-4" />
-                        <span x-text="showCards ? 'Ocultar Resumo' : 'Mostrar Resumo'">Mostrar Resumo</span>
-                    </button>
-                </div>
-
-                <!-- Filtros Unificados (Admin e Diretor) -->
-                <div x-show="showFilters" style="display: none;" class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-700 dark:bg-zinc-900 mb-6">
-                    <div class="flex flex-wrap items-center gap-4 w-full sm:w-auto">
-                        <div class="flex items-center gap-3">
-                            <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                                <flux:icon name="building-office-2" class="size-5" />
-                            </div>
-                            <div class="flex flex-col gap-1 flex-1 sm:flex-initial">
-                                <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Associação Selecionada</p>
-                                <x-select-associacao wire:model.live="selectedAssociacaoId" class="w-full sm:w-64" :show-all-option="$isAdmin" :disabled="!$isAdmin" />
-                                @if($selectedAssociacao)
-                                    <div class="flex items-center gap-3 text-xs text-neutral-600 dark:text-neutral-400 mt-1">
-                                        @php $taxaVigenteSelected = $selectedAssociacao?->getTaxaVigenteEm(); @endphp
-                                        <span>Taxa mensal: <strong class="text-neutral-800 dark:text-neutral-200">R$ {{ number_format($taxaVigenteSelected?->val_taxa ?? 0, 2, ',', '.') }}</strong></span>
-                                        <span>•</span>
-                                        <span>Anuidade: <strong class="text-neutral-800 dark:text-neutral-200">R$ {{ number_format($taxaVigenteSelected?->val_anual ?? 0, 2, ',', '.') }}</strong></span>
-                                    </div>
-                                @endif
-                            </div>
-                        </div>
-
-                        <div class="flex items-center gap-3 border-t sm:border-t-0 sm:border-l border-neutral-200 dark:border-neutral-700 pt-4 sm:pt-0 sm:pl-4">
-                            <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                                <flux:icon name="calendar" class="size-5" />
-                            </div>
-                            <div class="flex flex-col gap-1 w-full sm:w-36">
-                                <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Ano</p>
-                                <flux:select wire:model.live="selectedYear" class="w-full">
-                                    @foreach($availableYears as $y)
-                                        <flux:select.option value="{{ $y }}">{{ $y }}</flux:select.option>
-                                    @endforeach
-                                </flux:select>
-                            </div>
-                        </div>
-
-                        <div class="flex items-center gap-3 border-t sm:border-t-0 sm:border-l border-neutral-200 dark:border-neutral-700 pt-4 sm:pt-0 sm:pl-4">
-                            <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                                <flux:icon name="calendar-days" class="size-5" />
-                            </div>
-                            <div class="flex flex-col gap-1 w-full sm:w-40">
-                                <p class="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Mês</p>
-                                <flux:select wire:model.live="selectedMonth" class="w-full">
-                                    <flux:select.option value="">Todos os Meses</flux:select.option>
-                                    @foreach($availableMonths as $m)
-                                        <flux:select.option value="{{ $m }}">{{ $nomesMeses[$m] ?? $m }}</flux:select.option>
-                                    @endforeach
-                                </flux:select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="flex items-center w-full sm:w-auto mt-4 sm:mt-0">
-                        <button wire:click="atualizarPagamentos" wire:loading.attr="disabled" class="flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition w-full sm:w-auto disabled:opacity-50">
-                            <flux:icon name="arrow-path" class="size-4" wire:loading.class="animate-spin" />
-                            <span wire:loading.remove>Atualizar Pagamentos</span>
-                            <span wire:loading>Atualizando...</span>
-                        </button>
-                    </div>
-                </div>
-
-                {{-- Indicador de duplicidades pendentes de auditoria (Req 9.2/9.3) --}}
-                @if($duplicidadesPendentes > 0)
-                    <a href="{{ route('auditoria') }}" wire:navigate
-                        class="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm dark:border-amber-700 dark:bg-amber-900/20 mb-6 hover:bg-amber-100 dark:hover:bg-amber-900/30 transition">
-                        <div class="flex items-center gap-3">
-                            <div class="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-900/40">
-                                <flux:icon name="shield-exclamation" class="size-5" />
-                            </div>
                             <div>
-                                <p class="text-sm font-semibold text-amber-800 dark:text-amber-300">
-                                    {{ $duplicidadesPendentes }} duplicidade(s) pendente(s) de auditoria
-                                </p>
-                                <p class="text-xs text-amber-700 dark:text-amber-400">Clique para revisar e corrigir no relatório de auditoria.</p>
+                                <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Tipo de associação</p>
+                                <span class="badge badge-neutral badge-outline mt-1">{{ $membro->tip_associado->label() }}</span>
                             </div>
-                        </div>
-                        <flux:icon name="chevron-right" class="size-5 text-amber-600" />
-                    </a>
-                @endif
 
-                <!-- Cards de Estatísticas Unificados -->
-                <div x-show="showCards" style="display: none;" class="grid auto-rows-min gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-6 mb-6">
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Total Recebido</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-green-100 text-green-600 dark:bg-green-900/30">
-                                <flux:icon name="banknotes" class="size-3" />
-                            </div>
-                        </div>
-                        <p class="mt-2 text-lg font-bold text-neutral-800 dark:text-neutral-100 truncate">{{ number_format($totalRecebido,2,',','.') }}</p>
-                    </flux:card>
+                            <div>
+                                <p class="mb-2 text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Nome registrado</p>
+                                <div class="flex items-center gap-3">
+                                    @if($membro->urlFotoPortao())
+                                        <button
+                                            type="button"
+                                            wire:click="abrirFotoPortao({{ $membro->idt_membro }})"
+                                            title="Foto do portão cadastrada — clique para ampliar"
+                                            aria-label="Ver foto do portão de {{ $membro->nom_membro }}"
+                                            class="size-12 shrink-0 overflow-hidden rounded-lg border border-base-300 transition hover:opacity-90"
+                                        >
+                                            <img
+                                                src="{{ $membro->urlFotoPortao() }}"
+                                                alt="Foto do portão de {{ $membro->nom_membro }}"
+                                                loading="lazy"
+                                                class="size-full object-cover"
+                                            />
+                                        </button>
+                                    @else
+                                        <a
+                                            href="{{ route('profile.edit') }}"
+                                            wire:navigate
+                                            title="Foto do portão não cadastrada — clique para enviar no perfil"
+                                            aria-label="Foto do portão de {{ $membro->nom_membro }} não cadastrada"
+                                            class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-base-300 bg-base-200 px-1 text-center text-[10px] font-medium leading-tight text-base-content/60 transition hover:border-info hover:text-info"
+                                        >
+                                            Sem foto
+                                        </a>
+                                    @endif
 
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Total Pago</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600 dark:bg-red-900/30">
-                                <flux:icon name="arrow-trending-down" class="size-3" />
+                                    <div class="flex min-w-0 flex-1 items-center gap-1.5 flex-wrap">
+                                        <span class="text-sm font-semibold text-base-content break-words">{{ $membro->nom_membro }}</span>
+                                        @if($membro->urlMapa())
+                                            <a
+                                                href="{{ $membro->urlMapa() }}"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                title="Localização cadastrada — abrir no Google Maps"
+                                                aria-label="Abrir localização de {{ $membro->nom_membro }} no Google Maps"
+                                                class="btn btn-ghost btn-xs btn-square min-h-9 min-w-9 bg-success/15 text-success hover:bg-success/25"
+                                            >
+                                                <x-heroicon-o-map-pin class="size-4" aria-hidden="true" />
+                                            </a>
+                                        @else
+                                            <a
+                                                href="{{ route('profile.edit') }}"
+                                                wire:navigate
+                                                title="Localização não cadastrada — clique para informar no perfil"
+                                                aria-label="Localização de {{ $membro->nom_membro }} não cadastrada"
+                                                class="btn btn-ghost btn-xs btn-square min-h-9 min-w-9 text-base-content/40 hover:text-info"
+                                            >
+                                                <x-heroicon-o-map-pin class="size-4" aria-hidden="true" />
+                                            </a>
+                                        @endif
+                                    </div>
+                                </div>
                             </div>
-                        </div>
-                        <p class="mt-2 text-lg font-bold text-red-600 truncate">{{ number_format($totalPagoDespesas,2,',','.') }}</p>
-                    </flux:card>
 
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Adimplentes</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-green-100 text-green-600 dark:bg-green-900/30">
-                                <flux:icon name="check-circle" class="size-3" />
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">E-mail</p>
+                                <p class="mt-0.5 break-all text-sm text-base-content/80">{{ $membro->eml_membro }}</p>
                             </div>
-                        </div>
-                        <p class="mt-2 text-lg font-bold text-green-600 truncate">{{ $totalAdimplentes }}</p>
-                    </flux:card>
 
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Inadimplentes</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-red-100 text-red-600 dark:bg-red-900/30">
-                                <flux:icon name="exclamation-triangle" class="size-3" />
+                            <div>
+                                <p class="text-[11px] font-semibold uppercase tracking-wider text-base-content/60">Membro desde</p>
+                                <p class="mt-0.5 text-sm text-base-content/80">{{ $membro->created_at->format('d/m/Y') }}</p>
                             </div>
                         </div>
-                        <p class="mt-2 text-lg font-bold text-red-600 truncate">{{ $totalInadimplentes }}</p>
-                    </flux:card>
-
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Isentos</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                                <flux:icon name="star" class="size-3" />
-                            </div>
-                        </div>
-                        <p class="mt-2 text-lg font-bold text-blue-600 truncate">{{ $totalIsentos }}</p>
-                    </flux:card>
-
-                    <flux:card class="flex flex-col justify-center p-4">
-                        <div class="flex items-center justify-between gap-2">
-                            <p class="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 truncate">Membros Ativos</p>
-                            <div class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-600 dark:bg-blue-900/30">
-                                <flux:icon name="users" class="size-3" />
-                            </div>
-                        </div>
-                        <p class="mt-2 text-lg font-bold text-blue-600 truncate">{{ $totalMembrosAtivos }}</p>
-                    </flux:card>
+                    </section>
                 </div>
 
-                <!-- Seções Principais -->
-                <div class="space-y-6">
-                    {{-- Tabela de Acompanhamento Mensal --}}
-                    <flux:card class="p-0 overflow-hidden mt-6">
-                        <div class="flex items-center justify-between border-b border-neutral-100 px-5 py-4 dark:border-neutral-800 bg-neutral-50/50 dark:bg-zinc-800/20">
-                            <h3 class="text-sm font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 flex items-center gap-2">
-                                <flux:icon name="table-cells" class="size-4 text-blue-600" /> Acompanhamento Mensal por Pagador
-                            </h3>
-                            <span class="text-xs text-neutral-500">{{ count($dadosDashboard) }} pagadores</span>
+                {{-- Coluna principal: Minhas Mensalidades --}}
+                <section class="order-2 card border border-base-300 bg-base-100 lg:order-1 lg:col-span-2" aria-labelledby="titulo-minhas-mensalidades">
+                    <div class="flex items-center justify-between gap-2 border-b border-base-300 px-4 py-3 sm:px-5">
+                        <h2 id="titulo-minhas-mensalidades" class="text-xs font-bold uppercase tracking-wider text-base-content/70">
+                            Minhas Mensalidades
+                        </h2>
+                        <span class="badge badge-ghost badge-sm tabular-nums">{{ $todosResumos->count() }}</span>
+                    </div>
+
+                    @if($todosResumos->isEmpty())
+                        <div class="flex flex-col items-center justify-center px-6 py-12 text-center text-base-content/60">
+                            <x-heroicon-o-calendar-days class="mb-3 size-10 opacity-50" aria-hidden="true" />
+                            <p class="text-sm font-medium">Nenhum registro de mensalidade encontrado para você até o momento.</p>
                         </div>
-                        <div class="overflow-x-auto">
-                            <table class="w-full text-sm">
+                    @else
+                        {{-- Mobile: lista em cards --}}
+                        <ul class="divide-y divide-base-300 md:hidden">
+                            @foreach($todosResumos as $r)
+                                <li wire:key="resumo-mob-{{ $r->idt_resumo ?? $loop->index }}" class="flex items-center justify-between gap-3 px-4 py-3.5">
+                                    <div class="min-w-0">
+                                        <p class="font-semibold tabular-nums text-base-content">{{ $r->num_mes }}/{{ $r->num_ano }}</p>
+                                        <p class="text-xs text-base-content/60">Ano {{ $r->num_ano }}</p>
+                                    </div>
+                                    <div class="flex shrink-0 flex-col items-end gap-1">
+                                        <span class="text-sm font-bold tabular-nums text-base-content">
+                                            R$ {{ number_format($r->val_total, 2, ',', '.') }}
+                                        </span>
+                                        @if($r->ind_pago)
+                                            <span class="badge badge-success badge-soft badge-sm font-semibold">Pago</span>
+                                        @else
+                                            <span class="badge badge-error badge-soft badge-sm font-semibold">Pendente</span>
+                                        @endif
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+
+                        {{-- Desktop: tabela --}}
+                        <div class="hidden overflow-x-auto md:block">
+                            <table class="table">
                                 <thead>
-                                    <tr class="bg-neutral-50 text-xs uppercase tracking-wider text-neutral-600 dark:bg-zinc-800/50 dark:text-neutral-400">
-                                        <th class="px-4 py-3 text-left font-bold">Pagador (MEMO)</th>
-                                        <th class="px-4 py-3 text-right font-bold">Total</th>
-                                        @foreach($mesesDisponiveis as $month)
-                                            <th class="px-3 py-3 text-center font-bold">{{ $month->nom_mes }}<span class="block text-[10px] font-normal opacity-60">{{ $month->num_ano }}</span></th>
-                                        @endforeach
-                                        <th class="px-4 py-3 text-center font-bold">Situação</th>
+                                    <tr class="text-xs uppercase tracking-wider text-base-content/60">
+                                        <th>Competência</th>
+                                        <th>Ano</th>
+                                        <th class="text-right">Valor</th>
+                                        <th class="text-center">Status</th>
                                     </tr>
                                 </thead>
-                                <tbody class="divide-y divide-neutral-100 dark:divide-neutral-800">
-                                    @forelse($dadosDashboard as $row)
-                                        <tr class="transition hover:bg-neutral-50/50 dark:hover:bg-zinc-800/30 {{ $row['situacao']==='Inadimplente' ? 'bg-red-50/10 dark:bg-red-950/5' : '' }}">
-                                            <td class="px-4 py-3">
-                                                <div class="flex items-center gap-2.5">
+                                <tbody>
+                                    @foreach($todosResumos as $r)
+                                        <tr wire:key="resumo-desk-{{ $r->idt_resumo ?? $loop->index }}" class="hover:bg-base-200/60">
+                                            <td class="font-semibold tabular-nums text-base-content">{{ $r->num_mes }}/{{ $r->num_ano }}</td>
+                                            <td class="tabular-nums text-base-content/80">{{ $r->num_ano }}</td>
+                                            <td class="text-right font-semibold tabular-nums text-base-content">
+                                                R$ {{ number_format($r->val_total, 2, ',', '.') }}
+                                            </td>
+                                            <td class="text-center">
+                                                @if($r->ind_pago)
+                                                    <span class="badge badge-success badge-soft badge-sm font-semibold">Pago</span>
+                                                @else
+                                                    <span class="badge badge-error badge-soft badge-sm font-semibold">Pendente</span>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
+                </section>
+            </div>
+        @endif
+    @else
+        {{-- Visão Admin / Diretor --}}
+        <div x-data="{ showFilters: false, showCards: true }" class="space-y-5">
+            <x-ui.page-header
+                eyebrow="Painel"
+                title="Acompanhamento Financeiro"
+                subtitle="Visão geral de arrecadação, despesas e adimplência dos associados."
+                icon="squares-2x2"
+            >
+                <x-slot:actions>
+                    <button
+                        type="button"
+                        @click="showFilters = !showFilters"
+                        :aria-expanded="showFilters.toString()"
+                        aria-controls="dashboard-filtros"
+                        class="btn btn-outline min-h-12"
+                        :class="showFilters ? 'btn-active' : ''"
+                    >
+                        <x-heroicon-o-funnel class="size-5" aria-hidden="true" />
+                        <span x-text="showFilters ? 'Ocultar filtros' : 'Filtros'">Filtros</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="showCards = !showCards"
+                        :aria-expanded="showCards.toString()"
+                        aria-controls="dashboard-kpis"
+                        class="btn btn-ghost min-h-12"
+                    >
+                        <x-heroicon-o-chart-pie class="size-5" aria-hidden="true" />
+                        <span x-text="showCards ? 'Ocultar resumo' : 'Resumo'">Ocultar resumo</span>
+                    </button>
+                </x-slot:actions>
+            </x-ui.page-header>
+
+            {{-- Filtros unificados --}}
+            <section
+                id="dashboard-filtros"
+                x-show="showFilters"
+                x-cloak
+                x-transition
+                aria-label="Filtros do painel"
+                class="card border border-base-300 bg-base-100"
+            >
+                <div class="card-body gap-4 p-4 sm:p-5">
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 lg:items-end">
+                        <div class="md:col-span-2 lg:col-span-1">
+                            <x-select-associacao
+                                label="Associação"
+                                wire:model.live="selectedAssociacaoId"
+                                class="w-full"
+                                :show-all-option="$isAdmin"
+                                :disabled="! $isAdmin"
+                            />
+                        </div>
+
+                        <div>
+                            <x-ui.select label="Ano" wire:model.live="selectedYear">
+                                @foreach($availableYears as $y)
+                                    <option value="{{ $y }}">{{ $y }}</option>
+                                @endforeach
+                            </x-ui.select>
+                        </div>
+
+                        <div>
+                            <x-ui.select label="Mês" wire:model.live="selectedMonth">
+                                <option value="">Todos os Meses</option>
+                                @foreach($availableMonths as $m)
+                                    <option value="{{ $m }}">{{ $nomesMeses[$m] ?? $m }}</option>
+                                @endforeach
+                            </x-ui.select>
+                        </div>
+
+                        <div class="flex items-end">
+                            <button
+                                type="button"
+                                wire:click="atualizarPagamentos"
+                                wire:loading.attr="disabled"
+                                class="btn btn-primary min-h-12 w-full"
+                            >
+                                <x-heroicon-o-arrow-path class="size-5" wire:loading.class="animate-spin" wire:target="atualizarPagamentos" aria-hidden="true" />
+                                <span wire:loading.remove wire:target="atualizarPagamentos">Atualizar Pagamentos</span>
+                                <span wire:loading wire:target="atualizarPagamentos">Atualizando...</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if($selectedAssociacao)
+                        @php $taxaVigenteSelected = $selectedAssociacao?->getTaxaVigenteEm(); @endphp
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-base-300 pt-3 text-xs text-base-content/70">
+                            <span>Taxa mensal: <strong class="tabular-nums text-base-content">R$ {{ number_format($taxaVigenteSelected?->val_taxa ?? 0, 2, ',', '.') }}</strong></span>
+                            <span aria-hidden="true">•</span>
+                            <span>Anuidade: <strong class="tabular-nums text-base-content">R$ {{ number_format($taxaVigenteSelected?->val_anual ?? 0, 2, ',', '.') }}</strong></span>
+                        </div>
+                    @endif
+                </div>
+            </section>
+
+            {{-- Indicador de duplicidades pendentes de auditoria --}}
+            @if($duplicidadesPendentes > 0)
+                <a
+                    href="{{ route('auditoria') }}"
+                    wire:navigate
+                    role="alert"
+                    class="alert alert-warning items-center justify-between gap-3 border border-warning/40 transition hover:brightness-95"
+                >
+                    <div class="flex min-w-0 items-center gap-3">
+                        <x-heroicon-o-shield-exclamation class="size-6 shrink-0" aria-hidden="true" />
+                        <div class="min-w-0">
+                            <p class="font-bold">
+                                {{ $duplicidadesPendentes }} duplicidade(s) pendente(s) de auditoria
+                            </p>
+                            <p class="text-xs opacity-80">Clique para revisar e corrigir no relatório de auditoria.</p>
+                        </div>
+                    </div>
+                    <x-heroicon-o-chevron-right class="size-5 shrink-0" aria-hidden="true" />
+                </a>
+            @endif
+
+            {{-- Cards de estatísticas (KPIs) --}}
+            <section
+                id="dashboard-kpis"
+                x-show="showCards"
+                x-transition
+                aria-label="Resumo financeiro"
+                class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+            >
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Total Recebido</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+                                <x-heroicon-o-banknotes class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-base-content sm:text-xl">
+                            R$ {{ number_format($totalRecebido, 2, ',', '.') }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Total Pago</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-error/15 text-error">
+                                <x-heroicon-o-arrow-trending-down class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-error sm:text-xl">
+                            R$ {{ number_format($totalPagoDespesas, 2, ',', '.') }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Adimplentes</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+                                <x-heroicon-o-check-circle class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-success sm:text-xl">
+                            {{ $totalAdimplentes }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Inadimplentes</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-error/15 text-error">
+                                <x-heroicon-o-exclamation-triangle class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-error sm:text-xl">
+                            {{ $totalInadimplentes }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Isentos</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
+                                <x-heroicon-o-star class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-info sm:text-xl">
+                            {{ $totalIsentos }}
+                        </p>
+                    </div>
+                </div>
+
+                <div class="card border border-base-300 bg-base-100">
+                    <div class="card-body gap-2 p-3.5 sm:p-4">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <p class="truncate text-[10px] font-bold uppercase tracking-wider text-base-content/60">Membros Ativos</p>
+                            <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
+                                <x-heroicon-o-users class="size-4" aria-hidden="true" />
+                            </span>
+                        </div>
+                        <p class="truncate text-lg font-extrabold tabular-nums text-info sm:text-xl">
+                            {{ $totalMembrosAtivos }}
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            {{-- Acompanhamento por Pagador (zero rolagem horizontal) --}}
+            @php
+                $totalMembrosAno = array_sum(array_column($totaisPorMes, 'identificado'));
+                $totalGeralAno = array_sum(array_column($totaisPorMes, 'total'));
+                $filtrosChips = [
+                    ['chave' => 'todos', 'label' => 'Todos', 'badgeClass' => 'badge-neutral'],
+                    ['chave' => 'inadimplente', 'label' => 'Inadimplentes', 'badgeClass' => 'badge-error'],
+                    ['chave' => 'adimplente', 'label' => 'Adimplentes', 'badgeClass' => 'badge-success'],
+                    ['chave' => 'isento', 'label' => 'Isentos', 'badgeClass' => 'badge-info'],
+                ];
+                if ($contadoresSituacao['nao_identificado'] > 0) {
+                    $filtrosChips[] = ['chave' => 'nao_identificado', 'label' => 'Não identificados', 'badgeClass' => 'badge-warning'];
+                }
+                if ($contadoresSituacao['inativo'] > 0) {
+                    $filtrosChips[] = ['chave' => 'inativo', 'label' => 'Inativos', 'badgeClass' => 'badge-ghost'];
+                }
+            @endphp
+
+            <section id="secao-pagadores" class="card overflow-hidden border border-base-300 bg-base-100 scroll-mt-20" aria-labelledby="titulo-acompanhamento-mensal">
+                {{-- Cabeçalho + Busca + Ordenação + Chips --}}
+                <div class="space-y-4 border-b border-base-300 bg-base-200/40 p-4 sm:p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 id="titulo-acompanhamento-mensal" class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-base-content/80 sm:text-sm">
+                            <x-heroicon-o-users class="size-5 shrink-0 text-secondary" aria-hidden="true" />
+                            <span>Acompanhamento por Pagador</span>
+                        </h2>
+                        <span class="badge badge-ghost badge-sm tabular-nums">
+                            {{ $pagadoresPaginados->total() }} de {{ $contadoresSituacao['todos'] }} pagadores
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_14rem] sm:items-end">
+                        <x-ui.input
+                            wire:model.live.debounce.300ms="buscaPagador"
+                            icon="magnifying-glass"
+                            placeholder="Buscar pagador por nome..."
+                            aria-label="Buscar pagador"
+                        />
+
+                        <x-ui.select wire:model.live="ordenacao" aria-label="Ordenar pagadores">
+                            <option value="situacao">Inadimplentes primeiro</option>
+                            <option value="nome">Nome (A–Z)</option>
+                            <option value="total_desc">Maior total</option>
+                            <option value="total_asc">Menor total</option>
+                        </x-ui.select>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filtrar por situação">
+                        @foreach($filtrosChips as $chip)
+                            @php
+                                $ativo = $filtroSituacao === $chip['chave'];
+                                $qtd = $contadoresSituacao[$chip['chave']] ?? 0;
+                            @endphp
+                            <button
+                                type="button"
+                                wire:click="$set('filtroSituacao', '{{ $chip['chave'] }}')"
+                                aria-pressed="{{ $ativo ? 'true' : 'false' }}"
+                                class="btn btn-sm min-h-10 gap-2 {{ $ativo ? 'btn-primary' : 'btn-outline border-base-300 bg-base-100' }}"
+                            >
+                                <span>{{ $chip['label'] }}</span>
+                                <span class="badge badge-xs tabular-nums {{ $ativo ? 'badge-ghost bg-primary-content/20 text-primary-content border-0' : $chip['badgeClass'].' badge-soft' }}">
+                                    {{ $qtd }}
+                                </span>
+                            </button>
+                        @endforeach
+
+                        @if($buscaPagador !== '' || $filtroSituacao !== 'todos')
+                            <button
+                                type="button"
+                                wire:click="$set('buscaPagador', ''); $set('filtroSituacao', 'todos')"
+                                class="btn btn-ghost btn-sm min-h-10 text-base-content/70"
+                            >
+                                <x-heroicon-o-x-mark class="size-4" aria-hidden="true" />
+                                Limpar
+                            </button>
+                        @endif
+                    </div>
+                </div>
+
+                {{-- Mobile: cards compactos de 2 linhas --}}
+                <div class="divide-y divide-base-300 md:hidden">
+                    @forelse($pagadoresPaginados as $row)
+                        <article
+                            wire:key="pagador-mob-{{ $row['chave'] }}"
+                            class="space-y-3 p-4 {{ $row['situacao'] === 'Inadimplente' ? 'bg-error/5' : '' }}"
+                        >
+                            <div class="flex items-start gap-3">
+                                @if($row['is_aprovado'] && $row['membro_id'])
+                                    @if($row['url_foto_portao'])
+                                        <button
+                                            type="button"
+                                            wire:click="abrirFotoPortao({{ $row['membro_id'] }})"
+                                            title="Foto do portão cadastrada — clique para ampliar"
+                                            aria-label="Ver foto do portão de {{ $row['nome'] }}"
+                                            class="size-12 shrink-0 overflow-hidden rounded-lg border border-base-300 transition hover:opacity-90"
+                                        >
+                                            <img
+                                                src="{{ $row['url_foto_portao'] }}"
+                                                alt="Foto do portão de {{ $row['nome'] }}"
+                                                loading="lazy"
+                                                class="size-full object-cover"
+                                            />
+                                        </button>
+                                    @else
+                                        <a
+                                            href="{{ route('membros.edit', $row['membro_id']) }}"
+                                            wire:navigate
+                                            title="Foto do portão não cadastrada — clique para editar membro"
+                                            aria-label="Foto do portão de {{ $row['nome'] }} não cadastrada"
+                                            class="flex size-12 shrink-0 items-center justify-center rounded-lg border border-dashed border-base-300 bg-base-200 px-1 text-center text-[10px] font-medium leading-tight text-base-content/60 hover:border-info hover:text-info"
+                                        >
+                                            Sem foto
+                                        </a>
+                                    @endif
+                                @endif
+
+                                <div class="min-w-0 flex-1">
+                                    <p class="font-semibold leading-snug text-base-content break-words">{{ $row['nome'] }}</p>
+                                    <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                                        @if($row['is_member'])
+                                            <span class="badge badge-info badge-soft badge-xs font-semibold">Membro</span>
+                                        @else
+                                            <span class="badge badge-ghost badge-xs">Não cadastrado</span>
+                                        @endif
+
+                                        @if($row['situacao'] === 'Adimplente')
+                                            <span class="badge badge-success badge-soft badge-xs gap-1 font-semibold">
+                                                <x-heroicon-o-check-circle class="size-3" aria-hidden="true" /> Adimplente
+                                            </span>
+                                        @elseif($row['situacao'] === 'Isento')
+                                            <span class="badge badge-info badge-soft badge-xs gap-1 font-semibold">
+                                                <x-heroicon-o-star class="size-3" aria-hidden="true" /> Isento
+                                            </span>
+                                        @elseif($row['situacao'] === 'Inativo')
+                                            <span class="badge badge-ghost badge-xs font-semibold">Inativo</span>
+                                        @else
+                                            <span class="badge badge-error badge-soft badge-xs gap-1 font-semibold">
+                                                <x-heroicon-o-exclamation-triangle class="size-3" aria-hidden="true" /> Inadimplente
+                                            </span>
+                                        @endif
+                                    </div>
+                                </div>
+
+                                @if($row['is_aprovado'] && $row['membro_id'])
+                                    @if($row['url_mapa'])
+                                        <a
+                                            href="{{ $row['url_mapa'] }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            title="Localização cadastrada — abrir no Google Maps"
+                                            aria-label="Abrir localização de {{ $row['nome'] }} no Google Maps"
+                                            class="btn btn-ghost btn-square min-h-11 min-w-11 shrink-0 bg-success/15 text-success hover:bg-success/25"
+                                        >
+                                            <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                                        </a>
+                                    @else
+                                        <a
+                                            href="{{ route('membros.edit', $row['membro_id']) }}"
+                                            wire:navigate
+                                            title="Localização não cadastrada — clique para editar membro"
+                                            aria-label="Localização de {{ $row['nome'] }} não cadastrada"
+                                            class="btn btn-ghost btn-square min-h-11 min-w-11 shrink-0 text-base-content/40 hover:text-info"
+                                        >
+                                            <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                                        </a>
+                                    @endif
+                                @endif
+                            </div>
+
+                            {{-- Barra compacta de 12 pílulas (J..D) --}}
+                            <div class="grid grid-cols-12 gap-1" aria-label="{{ $row['meses_pagos'] }} de 12 meses pagos">
+                                @foreach($row['meses'] as $idx => $m)
+                                    @php $mesMeta = $mesesDisponiveis[$idx] ?? null; @endphp
+                                    <span
+                                        title="{{ $mesMeta?->nom_completo ?? ($idx + 1) }}: {{ $m['has_payment'] ? 'R$ '.number_format($m['value'], 2, ',', '.') : 'Em aberto' }}"
+                                        class="flex h-6 items-center justify-center rounded text-[10px] font-bold {{ $m['has_payment'] ? 'bg-success/20 text-success' : 'bg-base-200 text-base-content/40' }}"
+                                    >
+                                        {{ $mesMeta?->letra ?? ($idx + 1) }}
+                                    </span>
+                                @endforeach
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="text-sm">
+                                    <span class="font-extrabold tabular-nums text-base-content">
+                                        R$ {{ number_format($row['total'], 2, ',', '.') }}
+                                    </span>
+                                    <span class="ml-1.5 text-xs tabular-nums text-base-content/60">
+                                        {{ $row['meses_pagos'] }}/12 pagos
+                                    </span>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    wire:click="abrirDetalhesPagador('{{ $row['chave'] }}')"
+                                    class="btn btn-outline btn-sm min-h-11"
+                                >
+                                    Detalhes
+                                </button>
+                            </div>
+                        </article>
+                    @empty
+                        <div class="flex flex-col items-center justify-center px-4 py-12 text-center text-base-content/60">
+                            <x-heroicon-o-users class="mb-2 size-8 opacity-50" aria-hidden="true" />
+                            <p class="text-sm font-medium">
+                                {{ $contadoresSituacao['todos'] === 0 ? 'Nenhuma pessoa identificada neste ano.' : 'Nenhum pagador encontrado para os filtros aplicados.' }}
+                            </p>
+                        </div>
+                    @endforelse
+                </div>
+
+                {{-- Desktop: tabela enxuta de 5 colunas (zero rolagem horizontal) --}}
+                <div class="hidden md:block">
+                    <table class="table">
+                        <thead>
+                            <tr class="bg-base-200/70 text-xs uppercase tracking-wider text-base-content/70">
+                                <th>Pagador</th>
+                                <th>Meses ({{ $selectedYear }})</th>
+                                <th class="text-right">Total</th>
+                                <th class="text-center">Situação</th>
+                                <th class="text-right">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($pagadoresPaginados as $row)
+                                <tr
+                                    wire:key="pagador-desk-{{ $row['chave'] }}"
+                                    class="hover:bg-base-200/50 {{ $row['situacao'] === 'Inadimplente' ? 'bg-error/5' : '' }}"
+                                >
+                                    <td>
+                                        <div class="flex items-center gap-3">
+                                            @if($row['is_aprovado'] && $row['membro_id'])
+                                                @if($row['url_foto_portao'])
+                                                    <button
+                                                        type="button"
+                                                        wire:click="abrirFotoPortao({{ $row['membro_id'] }})"
+                                                        title="Foto do portão cadastrada — clique para ampliar"
+                                                        aria-label="Ver foto do portão de {{ $row['nome'] }}"
+                                                        class="size-10 shrink-0 overflow-hidden rounded-lg border border-base-300 transition hover:opacity-90"
+                                                    >
+                                                        <img
+                                                            src="{{ $row['url_foto_portao'] }}"
+                                                            alt="Foto do portão de {{ $row['nome'] }}"
+                                                            loading="lazy"
+                                                            class="size-full object-cover"
+                                                        />
+                                                    </button>
+                                                @else
+                                                    <a
+                                                        href="{{ route('membros.edit', $row['membro_id']) }}"
+                                                        wire:navigate
+                                                        title="Foto do portão não cadastrada — clique para editar membro"
+                                                        aria-label="Foto do portão de {{ $row['nome'] }} não cadastrada"
+                                                        class="flex size-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-base-300 bg-base-200 px-1 text-center text-[9px] font-medium leading-tight text-base-content/60 transition hover:border-info hover:text-info"
+                                                    >
+                                                        Sem foto
+                                                    </a>
+                                                @endif
+                                            @endif
+
+                                            <div class="min-w-0">
+                                                <div class="flex flex-wrap items-center gap-1.5">
+                                                    <p class="font-semibold text-base-content break-words">{{ $row['nome'] }}</p>
                                                     @if($row['is_aprovado'] && $row['membro_id'])
-                                                        @if($row['url_foto_portao'])
-                                                            <button
-                                                                type="button"
-                                                                wire:click="abrirFotoPortao({{ $row['membro_id'] }})"
-                                                                title="Foto do portão cadastrada — clique para ampliar"
-                                                                aria-label="Ver foto do portão de {{ $row['nome'] }}"
-                                                                class="shrink-0 overflow-hidden rounded-lg border border-neutral-200 dark:border-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition hover:opacity-90"
+                                                        @if($row['url_mapa'])
+                                                            <a
+                                                                href="{{ $row['url_mapa'] }}"
+                                                                target="_blank"
+                                                                rel="noopener noreferrer"
+                                                                title="Localização cadastrada — abrir no Google Maps"
+                                                                aria-label="Abrir localização de {{ $row['nome'] }} no Google Maps"
+                                                                class="btn btn-ghost btn-xs btn-square min-h-8 min-w-8 bg-success/15 text-success hover:bg-success/25"
                                                             >
-                                                                <img
-                                                                    src="{{ $row['url_foto_portao'] }}"
-                                                                    alt="Foto do portão de {{ $row['nome'] }}"
-                                                                    loading="lazy"
-                                                                    class="h-10 w-10 object-cover"
-                                                                />
-                                                            </button>
+                                                                <x-heroicon-o-map-pin class="size-4" aria-hidden="true" />
+                                                            </a>
                                                         @else
                                                             <a
                                                                 href="{{ route('membros.edit', $row['membro_id']) }}"
                                                                 wire:navigate
-                                                                title="Foto do portão não cadastrada — clique para editar membro"
-                                                                aria-label="Foto do portão de {{ $row['nome'] }} não cadastrada"
-                                                                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-neutral-50 text-[9px] font-medium text-neutral-400 hover:border-blue-400 hover:text-blue-500 dark:border-neutral-600 dark:bg-zinc-800/50 dark:text-neutral-500 transition"
+                                                                title="Localização não cadastrada — clique para editar membro"
+                                                                aria-label="Localização de {{ $row['nome'] }} não cadastrada"
+                                                                class="btn btn-ghost btn-xs btn-square min-h-8 min-w-8 text-base-content/40 hover:text-info"
                                                             >
-                                                                Sem foto
+                                                                <x-heroicon-o-map-pin class="size-4" aria-hidden="true" />
                                                             </a>
                                                         @endif
                                                     @endif
-                                                    <div>
-                                                        <div class="flex items-center gap-1.5 flex-wrap">
-                                                            <p class="font-semibold text-neutral-800 dark:text-neutral-200">{{ $row['nome'] }}</p>
-                                                            @if($row['is_aprovado'] && $row['membro_id'])
-                                                                @if($row['url_mapa'])
-                                                                    <a
-                                                                        href="{{ $row['url_mapa'] }}"
-                                                                        target="_blank"
-                                                                        rel="noopener noreferrer"
-                                                                        title="Localização cadastrada — abrir no Google Maps"
-                                                                        aria-label="Abrir localização de {{ $row['nome'] }} no Google Maps"
-                                                                        class="inline-flex items-center justify-center rounded p-1 bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 transition"
-                                                                    >
-                                                                        <flux:icon name="map-pin" class="size-4" />
-                                                                    </a>
-                                                                @else
-                                                                    <a
-                                                                        href="{{ route('membros.edit', $row['membro_id']) }}"
-                                                                        wire:navigate
-                                                                        title="Localização não cadastrada — clique para editar membro"
-                                                                        aria-label="Localização de {{ $row['nome'] }} não cadastrada"
-                                                                        class="inline-flex items-center justify-center rounded p-1 text-neutral-300 hover:text-neutral-500 dark:text-neutral-600 dark:hover:text-neutral-400 transition"
-                                                                    >
-                                                                        <flux:icon name="map-pin" class="size-4" />
-                                                                    </a>
-                                                                @endif
-                                                            @endif
-                                                        </div>
-                                                        @if($row['is_member'])
-                                                            <span class="inline-block rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">Membro</span>
-                                                        @else
-                                                            <span class="inline-block rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] text-neutral-500 dark:bg-zinc-800 dark:text-neutral-400">Não cadastrado</span>
-                                                        @endif
-                                                    </div>
                                                 </div>
-                                            </td>
-                                            <td class="px-4 py-3 text-right font-bold text-neutral-700 dark:text-neutral-300">
-                                                R$ {{ number_format($row['total'],0,',','.') }}
-                                            </td>
-                                            @foreach($row['meses'] as $m)
-                                                <td class="px-3 py-3 text-center">
-                                                    @if($m['has_payment'])
-                                                        <span class="inline-block rounded bg-green-50 px-2 py-1 text-xs font-semibold text-green-700 dark:bg-green-900/20 dark:text-green-400">R$ {{ number_format($m['value'],0,',','.') }}</span>
-                                                    @else
-                                                        <span class="text-xs font-bold text-neutral-300 dark:text-neutral-600">R$ 0</span>
-                                                    @endif
-                                                </td>
-                                            @endforeach
-                                            <td class="px-4 py-3 text-center">
-                                                @if($row['situacao'] === 'Adimplente')
-                                                    <span class="inline-flex items-center gap-1 rounded bg-green-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                                                        <flux:icon name="check-circle" class="size-3" /> Adimplente
-                                                    </span>
-                                                @elseif($row['situacao'] === 'Isento')
-                                                    <span class="inline-flex items-center gap-1 rounded bg-blue-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:bg-blue-900/30 dark:text-blue-400">
-                                                        <flux:icon name="star" class="size-3" /> Isento
-                                                    </span>
+
+                                                @if($row['is_member'])
+                                                    <span class="badge badge-info badge-soft badge-xs mt-0.5 font-semibold">Membro</span>
                                                 @else
-                                                    <span class="inline-flex items-center gap-1 rounded bg-red-100 px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-red-700 dark:bg-red-900/30 dark:text-red-400">
-                                                        <flux:icon name="exclamation-triangle" class="size-3" /> Inadimplente
-                                                    </span>
+                                                    <span class="badge badge-ghost badge-xs mt-0.5">Não cadastrado</span>
                                                 @endif
-                                            </td>
-                                        </tr>
-                                    @empty
-                                        <tr>
-                                            <td colspan="100%" class="px-4 py-8 text-center text-neutral-500">
-                                                Nenhuma pessoa identificada neste ano.
-                                            </td>
-                                        </tr>
-                                    @endforelse
-                                </tbody>
-                                @if(count($dadosDashboard) > 0)
-                                <tfoot class="bg-neutral-50 border-t-2 border-neutral-200 dark:bg-zinc-800/50 dark:border-neutral-700">
-                                    <tr>
-                                        <td class="px-4 py-4 text-left">
-                                            <div class="text-xs font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Total Pago Pelos Membros</div>
-                                            <div class="text-[10px] mt-1 text-neutral-500 uppercase tracking-wider">Total Recebido (Geral)</div>
-                                        </td>
-                                        <td class="px-4 py-4 text-right">
-                                            @php
-                                                $totalMembrosAno = array_sum(array_column($totaisPorMes, 'identificado'));
-                                                $totalGeralAno = array_sum(array_column($totaisPorMes, 'total'));
-                                            @endphp
-                                            <div class="text-sm font-bold text-green-700 dark:text-green-400">R$ {{ number_format($totalMembrosAno, 0, ',', '.') }}</div>
-                                            <div class="text-xs mt-1 font-semibold text-neutral-600 dark:text-neutral-400">R$ {{ number_format($totalGeralAno, 0, ',', '.') }}</div>
-                                        </td>
-                                        @foreach($mesesDisponiveis as $month)
-                                            @php
-                                                $key = $month->num_ano . '-' . $month->num_mes;
-                                                $tot = $totaisPorMes[$key] ?? ['identificado' => 0, 'total' => 0];
-                                            @endphp
-                                            <td class="px-3 py-4 text-center">
-                                                <div class="text-sm font-bold text-green-700 dark:text-green-400">R$ {{ number_format($tot['identificado'], 0, ',', '.') }}</div>
-                                                <div class="text-xs mt-1 font-semibold text-neutral-600 dark:text-neutral-400">R$ {{ number_format($tot['total'], 0, ',', '.') }}</div>
-                                            </td>
-                                        @endforeach
-                                        <td></td>
-                                    </tr>
-                                </tfoot>
-                                @endif
-                            </table>
+                                            </div>
+                                        </div>
+                                    </td>
+
+                                    <td class="w-64">
+                                        <div class="flex items-center gap-2.5">
+                                            <div class="grid flex-1 grid-cols-12 gap-1" aria-label="{{ $row['meses_pagos'] }} de 12 meses pagos">
+                                                @foreach($row['meses'] as $idx => $m)
+                                                    @php $mesMeta = $mesesDisponiveis[$idx] ?? null; @endphp
+                                                    <span
+                                                        title="{{ $mesMeta?->nom_completo ?? ($idx + 1) }}: {{ $m['has_payment'] ? 'R$ '.number_format($m['value'], 2, ',', '.') : 'Em aberto' }}"
+                                                        class="flex h-6 items-center justify-center rounded text-[10px] font-bold {{ $m['has_payment'] ? 'bg-success/20 text-success' : 'bg-base-200 text-base-content/40' }}"
+                                                    >
+                                                        {{ $mesMeta?->letra ?? ($idx + 1) }}
+                                                    </span>
+                                                @endforeach
+                                            </div>
+                                            <span class="w-9 shrink-0 text-right text-xs font-semibold tabular-nums text-base-content/70">
+                                                {{ $row['meses_pagos'] }}/12
+                                            </span>
+                                        </div>
+                                    </td>
+
+                                    <td class="whitespace-nowrap text-right font-bold tabular-nums text-base-content">
+                                        R$ {{ number_format($row['total'], 2, ',', '.') }}
+                                    </td>
+
+                                    <td class="whitespace-nowrap text-center">
+                                        @if($row['situacao'] === 'Adimplente')
+                                            <span class="badge badge-success badge-soft badge-sm gap-1 font-semibold">
+                                                <x-heroicon-o-check-circle class="size-3.5" aria-hidden="true" /> Adimplente
+                                            </span>
+                                        @elseif($row['situacao'] === 'Isento')
+                                            <span class="badge badge-info badge-soft badge-sm gap-1 font-semibold">
+                                                <x-heroicon-o-star class="size-3.5" aria-hidden="true" /> Isento
+                                            </span>
+                                        @elseif($row['situacao'] === 'Inativo')
+                                            <span class="badge badge-ghost badge-sm font-semibold">Inativo</span>
+                                        @else
+                                            <span class="badge badge-error badge-soft badge-sm gap-1 font-semibold">
+                                                <x-heroicon-o-exclamation-triangle class="size-3.5" aria-hidden="true" /> Inadimplente
+                                            </span>
+                                        @endif
+                                    </td>
+
+                                    <td class="whitespace-nowrap text-right">
+                                        <button
+                                            type="button"
+                                            wire:click="abrirDetalhesPagador('{{ $row['chave'] }}')"
+                                            class="btn btn-outline btn-sm min-h-10"
+                                        >
+                                            Detalhes
+                                        </button>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="5" class="py-12 text-center text-base-content/60">
+                                        {{ $contadoresSituacao['todos'] === 0 ? 'Nenhuma pessoa identificada neste ano.' : 'Nenhum pagador encontrado para os filtros aplicados.' }}
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+
+                @if($pagadoresPaginados->hasPages())
+                    <div class="border-t border-base-300 bg-base-200/40 px-4 py-3 sm:px-5">
+                        {{ $pagadoresPaginados->links(data: ['scrollTo' => '#secao-pagadores']) }}
+                    </div>
+                @endif
+            </section>
+
+            {{-- Card de Totais Mensais (grid-cols-6 no desktop, sem rolagem horizontal) --}}
+            @if($contadoresSituacao['todos'] > 0)
+                <section class="card border border-base-300 bg-base-100" aria-labelledby="titulo-totais-mensais">
+                    <div class="flex flex-col gap-2 border-b border-base-300 bg-base-200/40 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <h2 id="titulo-totais-mensais" class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-base-content/80 sm:text-sm">
+                            <x-heroicon-o-calendar-days class="size-5 shrink-0 text-secondary" aria-hidden="true" />
+                            <span>Totais Mensais ({{ $selectedYear }})</span>
+                        </h2>
+
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                            <span class="text-base-content/70">
+                                Membros:
+                                <strong class="tabular-nums text-success">R$ {{ number_format($totalMembrosAno, 2, ',', '.') }}</strong>
+                            </span>
+                            <span class="text-base-content/70">
+                                Geral:
+                                <strong class="tabular-nums text-base-content">R$ {{ number_format($totalGeralAno, 2, ',', '.') }}</strong>
+                            </span>
                         </div>
-                    </flux:card>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 sm:p-5">
+                        @foreach($mesesDisponiveis as $month)
+                            @php
+                                $key = $month->num_ano.'-'.$month->num_mes;
+                                $tot = $totaisPorMes[$key] ?? ['identificado' => 0, 'total' => 0];
+                            @endphp
+                            <div class="rounded-box border border-base-300 bg-base-200/40 p-3">
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
+                                    {{ $month->nom_mes }}
+                                </p>
+                                <p class="mt-1 text-sm font-extrabold tabular-nums {{ $tot['identificado'] > 0 ? 'text-success' : 'text-base-content/40' }}">
+                                    R$ {{ number_format($tot['identificado'], 0, ',', '.') }}
+                                </p>
+                                <p class="mt-0.5 text-[11px] tabular-nums text-base-content/60">
+                                    Geral: R$ {{ number_format($tot['total'], 0, ',', '.') }}
+                                </p>
+                            </div>
+                        @endforeach
+                    </div>
+                </section>
+            @endif
+        </div>
+    @endif
+
+    {{-- Bottom Sheet / Modal de Detalhes Mensais do Pagador --}}
+    <x-ui.sheet
+        name="pagador-detalhe-modal"
+        :title="$pagadorDetalhe['nome'] ?? 'Detalhes do Pagador'"
+        :subtitle="$pagadorDetalhe ? 'Extrato de '.$pagadorDetalhe['ano'].' • '.$pagadorDetalhe['meses_pagos'].'/12 meses pagos' : null"
+        max-width="xl"
+    >
+        @if($pagadorDetalhe)
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-box border border-base-300 bg-base-200/60 p-4">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-wider text-base-content/60">Total no ano</p>
+                    <p class="mt-0.5 text-2xl font-extrabold tabular-nums text-base-content">
+                        R$ {{ number_format($pagadorDetalhe['total'], 2, ',', '.') }}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    @if($pagadorDetalhe['situacao'] === 'Adimplente')
+                        <span class="badge badge-success badge-soft gap-1 font-semibold">
+                            <x-heroicon-o-check-circle class="size-4" aria-hidden="true" /> Adimplente
+                        </span>
+                    @elseif($pagadorDetalhe['situacao'] === 'Isento')
+                        <span class="badge badge-info badge-soft gap-1 font-semibold">
+                            <x-heroicon-o-star class="size-4" aria-hidden="true" /> Isento
+                        </span>
+                    @elseif($pagadorDetalhe['situacao'] === 'Inativo')
+                        <span class="badge badge-ghost font-semibold">Inativo</span>
+                    @elseif($pagadorDetalhe['situacao'] === 'Não identificado')
+                        <span class="badge badge-warning badge-soft font-semibold">Não identificado</span>
+                    @else
+                        <span class="badge badge-error badge-soft gap-1 font-semibold">
+                            <x-heroicon-o-exclamation-triangle class="size-4" aria-hidden="true" /> Inadimplente
+                        </span>
+                    @endif
                 </div>
             </div>
+
+            <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                @foreach($pagadorDetalhe['meses'] as $mes)
+                    <div class="rounded-box border p-3 {{ $mes['has_payment'] ? 'border-success/30 bg-success/10' : 'border-base-300 bg-base-100' }}">
+                        <p class="text-xs font-bold {{ $mes['has_payment'] ? 'text-success' : 'text-base-content/70' }}">
+                            {{ $mes['nome'] }}
+                        </p>
+                        <p class="mt-1 text-sm font-extrabold tabular-nums {{ $mes['has_payment'] ? 'text-success' : 'text-base-content/45' }}">
+                            {{ $mes['has_payment'] ? 'R$ '.number_format($mes['value'], 2, ',', '.') : 'Em aberto' }}
+                        </p>
+                    </div>
+                @endforeach
+            </div>
+
+            {{-- Mensagens enviadas à pessoa --}}
+            <section class="space-y-2.5 border-t border-base-300 pt-4" aria-labelledby="titulo-mensagens-enviadas-sheet">
+                <div class="flex items-center justify-between gap-2">
+                    <h3 id="titulo-mensagens-enviadas-sheet" class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-base-content/75">
+                        <x-heroicon-o-chat-bubble-left-right class="size-4 shrink-0 text-secondary" aria-hidden="true" />
+                        <span>Mensagens enviadas</span>
+                    </h3>
+                    <span class="badge badge-ghost badge-sm tabular-nums">
+                        {{ count($pagadorDetalhe['mensagens_enviadas'] ?? []) }}
+                    </span>
+                </div>
+
+                @if(empty($pagadorDetalhe['mensagens_enviadas']))
+                    <p class="rounded-box border border-dashed border-base-300 bg-base-200/40 px-4 py-4 text-center text-xs text-base-content/60">
+                        Nenhuma mensagem enviada para esta pessoa.
+                    </p>
+                @else
+                    <ul class="max-h-56 divide-y divide-base-300 overflow-y-auto rounded-box border border-base-300 bg-base-100">
+                        @foreach($pagadorDetalhe['mensagens_enviadas'] as $msg)
+                            <li wire:key="pagador-msg-{{ $msg['id'] }}" class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                                <a
+                                    href="{{ route('mensagens.show', $msg['mensagem_id']) }}"
+                                    wire:navigate
+                                    class="link link-hover min-w-0 truncate text-sm font-medium text-base-content hover:text-primary"
+                                    title="{{ $msg['titulo'] }}"
+                                >
+                                    {{ $msg['titulo'] }}
+                                </a>
+                                <span class="shrink-0 text-xs tabular-nums text-base-content/60">
+                                    {{ $msg['data'] }}
+                                </span>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </section>
         @endif
 
-        <flux:modal name="foto-portao-modal" class="max-w-2xl">
-            <div class="space-y-4">
-                <div>
-                    <flux:heading size="lg">Foto do Portão</flux:heading>
-                    @if($fotoModalNome)
-                        <flux:subheading>{{ $fotoModalNome }}</flux:subheading>
-                    @endif
-                </div>
-
-                @if($fotoModalUrl)
-                    <img
-                        src="{{ $fotoModalUrl }}"
-                        alt="Foto do portão de {{ $fotoModalNome }}"
-                        class="max-h-[70vh] w-full rounded-lg border border-neutral-200 object-contain dark:border-neutral-700"
-                    />
+        <x-slot:footer>
+            @if($pagadorDetalhe && $pagadorDetalhe['is_aprovado'] && $pagadorDetalhe['membro_id'])
+                @if($pagadorDetalhe['url_foto_portao'])
+                    <button
+                        type="button"
+                        @click="$dispatch('close-modal', { name: 'pagador-detalhe-modal' })"
+                        wire:click="abrirFotoPortao({{ $pagadorDetalhe['membro_id'] }})"
+                        class="btn btn-outline min-h-12"
+                    >
+                        <x-heroicon-o-photo class="size-5" aria-hidden="true" />
+                        Foto do portão
+                    </button>
                 @endif
 
-                <div class="flex flex-wrap items-center justify-end gap-2">
-                    @if($fotoModalMapa)
-                        <flux:button
-                            variant="outline"
-                            icon="map-pin"
-                            href="{{ $fotoModalMapa }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Abrir no Google Maps
-                        </flux:button>
-                    @endif
-                    @if($fotoModalUrl)
-                        <flux:button
-                            variant="primary"
-                            icon="arrow-top-right-on-square"
-                            href="{{ $fotoModalUrl }}"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Abrir imagem
-                        </flux:button>
-                    @endif
-                </div>
-            </div>
-        </flux:modal>
-    </div>
+                @if($pagadorDetalhe['url_mapa'])
+                    <a
+                        href="{{ $pagadorDetalhe['url_mapa'] }}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="btn btn-outline min-h-12"
+                    >
+                        <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                        Google Maps
+                    </a>
+                @endif
+
+                <a
+                    href="{{ route('membros.edit', $pagadorDetalhe['membro_id']) }}"
+                    wire:navigate
+                    class="btn btn-ghost min-h-12"
+                >
+                    <x-heroicon-o-pencil class="size-5" aria-hidden="true" />
+                    Editar membro
+                </a>
+            @endif
+
+            <button
+                type="button"
+                @click="$dispatch('close-modal', { name: 'pagador-detalhe-modal' })"
+                class="btn btn-primary min-h-12"
+            >
+                Fechar
+            </button>
+        </x-slot:footer>
+    </x-ui.sheet>
+
+    {{-- Bottom Sheet / Modal da Foto do Portão --}}
+    <x-ui.sheet
+        name="foto-portao-modal"
+        title="Foto do Portão"
+        :subtitle="$fotoModalNome"
+        max-width="2xl"
+    >
+        @if($fotoModalUrl)
+            <img
+                src="{{ $fotoModalUrl }}"
+                alt="Foto do portão de {{ $fotoModalNome }}"
+                class="max-h-[65dvh] w-full rounded-box border border-base-300 bg-base-200 object-contain"
+            />
+        @endif
+
+        <x-slot:footer>
+            @if($fotoModalMapa)
+                <a
+                    href="{{ $fotoModalMapa }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-outline min-h-12"
+                >
+                    <x-heroicon-o-map-pin class="size-5" aria-hidden="true" />
+                    Abrir no Google Maps
+                </a>
+            @endif
+            @if($fotoModalUrl)
+                <a
+                    href="{{ $fotoModalUrl }}"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn btn-primary min-h-12"
+                >
+                    <x-heroicon-o-arrow-top-right-on-square class="size-5" aria-hidden="true" />
+                    Abrir imagem
+                </a>
+            @endif
+        </x-slot:footer>
+    </x-ui.sheet>
+</div>

@@ -1,28 +1,30 @@
 <x-layouts::auth :title="__('Email verification')">
-    <div class="mt-4 flex flex-col gap-6">
-        <flux:text class="text-center">
-            {{ __('Please verify your email address by clicking on the link we just emailed to you.') }}
-        </flux:text>
+    <div class="flex flex-col gap-5">
+        <x-auth-header
+            :title="__('Email verification')"
+            :description="__('Please verify your email address by clicking on the link we just emailed to you.')"
+        />
 
         @if (session('status') == 'verification-link-sent')
-            <flux:text class="text-center font-medium !dark:text-green-400 !text-green-600">
-                {{ __('A new verification link has been sent to the email address you provided during registration.') }}
-            </flux:text>
+            <div role="status" class="alert alert-success text-sm">
+                <x-heroicon-o-check-circle class="size-5 shrink-0" aria-hidden="true" />
+                <span>{{ __('A new verification link has been sent to the email address you provided during registration.') }}</span>
+            </div>
         @endif
 
-        <div class="flex flex-col items-center justify-between space-y-3">
+        <div class="flex flex-col gap-3">
             <form method="POST" action="{{ route('verification.send') }}">
                 @csrf
-                <flux:button type="submit" variant="primary" class="w-full">
+                <button type="submit" class="btn btn-primary min-h-12 w-full">
                     {{ __('Resend verification email') }}
-                </flux:button>
+                </button>
             </form>
 
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
-                <flux:button variant="ghost" type="submit" class="text-sm cursor-pointer" data-test="logout-button">
+                <button type="submit" class="btn btn-ghost min-h-12 w-full" data-test="logout-button">
                     {{ __('Log out') }}
-                </flux:button>
+                </button>
             </form>
         </div>
     </div>

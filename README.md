@@ -22,7 +22,7 @@ Sistema de acompanhamento de pagamentos de membros via importação de extratos 
 | Camada | Tecnologia |
 |---|---|
 | Backend | Laravel 13, PHP 8.5+ |
-| Frontend | Livewire 4, Volt, Flux UI, Tailwind CSS 4 |
+| Frontend | Livewire 4, Volt, Tailwind CSS 4, DaisyUI 5, Blade Heroicons (PWA, mobile-first) |
 | Banco | MySQL 8.4 (produção) / SQLite (testes) |
 | Cache & Queue | Redis |
 | WhatsApp | Evolution API (self-hosted, Docker) |

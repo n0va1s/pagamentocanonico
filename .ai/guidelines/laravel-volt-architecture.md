@@ -14,6 +14,16 @@ Todas as páginas web e componentes interativos devem ser criados utilizando o *
 
 ---
 
+## 1.1 Frontend: Tailwind v4 + DaisyUI v5 + `<x-ui.*>` + Blade Heroicons
+
+- Toda marcação nova usa **Tailwind CSS v4 + DaisyUI v5**, os componentes internos `<x-ui.*>` (`resources/views/components/ui/`) e ícones **Blade Heroicons** (`<x-heroicon-o-*>`).
+- É **proibido** usar `livewire/flux` (`<flux:*>`, `\Flux::toast()`, `$flux.*`, `@fluxScripts`, `@fluxAppearance`) em código novo. O pacote está sendo removido (ver `docs/migracao-flux-daisyui.md`).
+- Toasts: `$this->dispatch('toast', message: '...', variant: 'success|error|warning|info')`.
+- Modais: `<x-ui.sheet name="...">` + evento `open-modal`/`close-modal`, ou `@if($showX) <div class="modal modal-open ...">` para modais controlados por propriedade.
+- Padrões visuais detalhados em `.ai/guidelines/design-system.md`.
+
+---
+
 ## 2. Domínios de até 10 Opções como PHP Enums
 
 Qualquer domínio de dados (ex: tipos, status, canais, categorias) contendo **10 ou menos opções** deve ser obrigatoriamente implementado como um **Backed PHP Enum** (ex: `enum Canal: string`).
@@ -42,6 +52,7 @@ Toda marcação HTML gerada deve focar em acessibilidade total, alcançando nota
 - **ARIA**: Insira atributos ARIA apropriados (`aria-label`, `aria-expanded`, `aria-controls`, `aria-hidden`) para tornar dinâmicas e claras as interações do usuário.
 - **Teclado**: Garanta que todos os elementos interativos sejam navegáveis via tecla Tab, tenham anéis de foco visíveis e reajam corretamente a Enter e Space.
 - **Contraste e Textos**: Mantenha o contraste de texto mínimo de 4.5:1. Forneça rótulos explícitos com `<label>` ou `aria-label` para todos os campos de formulário.
+- **WCAG 2.2 AA**: touch targets ≥ 48px (`min-h-12`), foco nunca encoberto por barras fixas (`scroll-padding`), `<h1>` único por página.
 
 ---
 

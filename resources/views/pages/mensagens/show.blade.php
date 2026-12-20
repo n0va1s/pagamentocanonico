@@ -2,14 +2,18 @@
 
 use App\Models\Mensagem;
 use App\Models\MensagemEnvio;
+use Livewire\Attributes\Title;
 use Livewire\Volt\Component;
 use Livewire\WithPagination;
 
-new class extends Component {
+new #[Title('Detalhes do Envio')] class extends Component
+{
     use WithPagination;
 
     public Mensagem $mensagem;
+
     public string $filter = 'all'; // all, pending, sent
+
     public string $search = '';
 
     public function mount(Mensagem $mensagem): void
@@ -34,8 +38,8 @@ new class extends Component {
             'ind_enviado' => true,
             'dat_envio' => now(),
         ]);
-        
-        \Flux::toast(variant: 'success', text: "Status de {$envio->nom_destinatario} atualizado!");
+
+        $this->dispatch('toast', variant: 'success', message: "Status de {$envio->nom_destinatario} atualizado!");
     }
 
     public function resetarEnvio(int $envioId): void
@@ -46,7 +50,7 @@ new class extends Component {
             'dat_envio' => null,
         ]);
 
-        \Flux::toast(variant: 'success', text: "Envio de {$envio->nom_destinatario} resetado.");
+        $this->dispatch('toast', variant: 'success', message: "Envio de {$envio->nom_destinatario} resetado.");
     }
 
     public function dispararProximoPendente(): void
@@ -55,8 +59,9 @@ new class extends Component {
             ->where('ind_enviado', false)
             ->first();
 
-        if (!$proximo) {
-            \Flux::toast(variant: 'success', text: 'Todos os contatos desta campanha já foram enviados.');
+        if (! $proximo) {
+            $this->dispatch('toast', variant: 'success', message: 'Todos os contatos desta campanha já foram enviados.');
+
             return;
         }
 
@@ -68,7 +73,7 @@ new class extends Component {
         ]);
 
         $this->dispatch('abrir-whatsapp', url: $url);
-        \Flux::toast(variant: 'success', text: "Abrindo chat de {$proximo->nom_destinatario}...");
+        $this->dispatch('toast', variant: 'success', message: "Abrindo chat de {$proximo->nom_destinatario}...");
     }
 
     public function gerarUrlWhatsapp(MensagemEnvio $envio): string
@@ -84,11 +89,11 @@ new class extends Component {
         $textoFormatado = Mensagem::formatar($this->mensagem->txt_mensagem, $data);
 
         $phone = \App\Services\PhoneService::clean($envio->tel_destinatario);
-        if ($phone && !str_starts_with($phone, '55')) {
-            $phone = '55' . $phone;
+        if ($phone && ! str_starts_with($phone, '55')) {
+            $phone = '55'.$phone;
         }
 
-        return "https://wa.me/{$phone}?text=" . rawurlencode($textoFormatado);
+        return "https://wa.me/{$phone}?text=".rawurlencode($textoFormatado);
     }
 
     public function with(): array
@@ -96,8 +101,8 @@ new class extends Component {
         $envios = $this->mensagem->envios()
             ->when($this->search, function ($query) {
                 $query->where(function ($q) {
-                    $q->where('nom_destinatario', 'like', '%' . $this->search . '%')
-                        ->orWhere('tel_destinatario', 'like', '%' . $this->search . '%');
+                    $q->where('nom_destinatario', 'like', '%'.$this->search.'%')
+                        ->orWhere('tel_destinatario', 'like', '%'.$this->search.'%');
                 });
             })
             ->when($this->filter === 'pending', function ($query) {
@@ -121,166 +126,230 @@ new class extends Component {
     }
 }; ?>
 
-<div class="space-y-6 w-full max-w-7xl mx-auto p-4 md:p-8" x-data="{
-    init() {
-        $wire.on('abrir-whatsapp', (event) => {
-            window.open(event.url, '_blank');
-        });
-    }
-}">
-    <div class="flex items-center gap-2 text-sm text-zinc-500">
-        <a href="{{ route('mensagens.index') }}" class="hover:underline" wire:navigate>Mensagens</a>
-        <span>/</span>
-        <span>Detalhes do Envio</span>
+<div
+    class="mx-auto w-full max-w-7xl space-y-5 p-4 sm:space-y-6 sm:p-6"
+    x-data="{
+        init() {
+            $wire.on('abrir-whatsapp', (event) => {
+                window.open(event.url, '_blank');
+            });
+        }
+    }"
+>
+    <div class="breadcrumbs text-sm text-base-content/70">
+        <ul>
+            <li><a href="{{ route('mensagens.index') }}" wire:navigate>Mensagens</a></li>
+            <li>Detalhes do Envio</li>
+        </ul>
     </div>
 
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <flux:card class="xl:col-span-2 space-y-4 border border-zinc-200 dark:border-zinc-700 shadow-sm rounded-xl">
-            <div>
-                <flux:heading size="lg">{{ $mensagem->nom_campanha }}</flux:heading>
-                <flux:subheading class="mt-1">
-                    Associação: <strong class="text-zinc-800 dark:text-zinc-200">{{ $mensagem->associacao->nom_associacao }}</strong>
-                </flux:subheading>
-            </div>
+    <x-ui.page-header
+        eyebrow="Campanha"
+        :title="$mensagem->nom_campanha"
+        :subtitle="'Associação: '.$mensagem->associacao->nom_associacao"
+        icon="chat-bubble-left-right"
+    />
 
-            <flux:separator variant="subtle" />
+    @php
+        $percent = $total_count > 0 ? round(($sucesso_count / $total_count) * 100) : 0;
+    @endphp
 
-            <div>
-                <span class="text-2xs font-bold text-zinc-400 uppercase">Mensagem Base (Template)</span>
-                <div class="mt-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 p-3 rounded-lg text-xs leading-relaxed text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">{{ $mensagem->txt_mensagem }}</div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-zinc-500">
-                <div>Público-alvo: <strong>{{ $mensagem->tip_destinatario === 'A' ? 'Todos os Associados' : ($mensagem->tip_destinatario === 'D' ? 'Adimplentes' : 'Inadimplentes') }}</strong></div>
-                <div>Criado por: <strong>{{ $mensagem->usuario->name }}</strong></div>
-                <div>Criado em: <strong>{{ $mensagem->created_at->format('d/m/Y H:i') }}</strong></div>
-            </div>
-        </flux:card>
-
-        <flux:card class="space-y-6 flex flex-col justify-between border border-zinc-200 dark:border-zinc-700 shadow-sm rounded-xl">
-            <div class="space-y-4">
-                <flux:heading size="md">Progresso dos Disparos</flux:heading>
-                <div class="flex items-baseline justify-between">
-                    <span class="text-3xl font-extrabold text-zinc-950 dark:text-white">
-                        {{ $sucesso_count }} <span class="text-sm font-normal text-zinc-500">/ {{ $total_count }} enviados</span>
-                    </span>
-                    <span class="text-sm font-bold text-zinc-500">
-                        {{ $total_count > 0 ? round(($sucesso_count / $total_count) * 100) : 0 }}%
-                    </span>
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        <div class="card border border-base-300 bg-base-100 xl:col-span-2">
+            <div class="card-body gap-4 p-4 sm:p-6">
+                <div>
+                    <p class="text-xs font-bold uppercase tracking-wider text-base-content/60">Mensagem Base (Template)</p>
+                    <div class="mt-2 whitespace-pre-wrap rounded-box border border-base-300 bg-base-200/60 p-3.5 text-sm leading-relaxed text-base-content">{{ $mensagem->txt_mensagem }}</div>
                 </div>
 
-                <div class="w-full bg-zinc-100 dark:bg-zinc-700 h-2.5 rounded-full overflow-hidden">
-                    @php
-                        $percent = $total_count > 0 ? ($sucesso_count / $total_count) * 100 : 0;
-                        $progressColor = $percent === 100 ? 'bg-green-500' : 'bg-blue-500';
-                    @endphp
-                    <div class="{{ $progressColor }} h-2.5 rounded-full transition-all duration-500" style="width: {{ $percent }}%"></div>
+                <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-base-300 pt-3 text-xs text-base-content/70">
+                    <div>Público-alvo: <strong class="text-base-content">{{ $mensagem->tip_destinatario === 'A' ? 'Todos os Associados' : ($mensagem->tip_destinatario === 'D' ? 'Adimplentes' : 'Inadimplentes') }}</strong></div>
+                    <div>Criado por: <strong class="text-base-content">{{ $mensagem->usuario->name }}</strong></div>
+                    <div>Criado em: <strong class="tabular-nums text-base-content">{{ $mensagem->created_at->format('d/m/Y H:i') }}</strong></div>
                 </div>
             </div>
+        </div>
 
-            @if ($sucesso_count < $total_count)
-                <flux:button wire:click="dispararProximoPendente" variant="primary" icon="paper-airplane" class="w-full justify-center">
-                    Enviar Próximo Pendente
-                </flux:button>
-            @else
-                <div class="bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800 rounded-lg p-3 text-xs text-center text-green-700 dark:text-green-400 font-medium flex items-center justify-center gap-1">
-                    <flux:icon.check-circle class="size-4" /> Todos os envios foram finalizados!
+        <div class="card border border-base-300 bg-base-100">
+            <div class="card-body justify-between gap-5 p-4 sm:p-6">
+                <div class="space-y-3">
+                    <h2 class="text-sm font-bold uppercase tracking-wider text-base-content/70">Progresso dos Disparos</h2>
+                    <div class="flex items-baseline justify-between gap-2">
+                        <span class="text-3xl font-extrabold tabular-nums text-base-content">
+                            {{ $sucesso_count }} <span class="text-sm font-normal text-base-content/60">/ {{ $total_count }}</span>
+                        </span>
+                        <span class="text-sm font-bold tabular-nums text-base-content/70">{{ $percent }}%</span>
+                    </div>
+                    <progress
+                        class="progress w-full {{ $percent === 100 ? 'progress-success' : 'progress-info' }}"
+                        value="{{ $percent }}"
+                        max="100"
+                        aria-label="Progresso dos disparos: {{ $percent }}%"
+                    ></progress>
                 </div>
-            @endif
-        </flux:card>
+
+                @if ($sucesso_count < $total_count)
+                    <button
+                        type="button"
+                        wire:click="dispararProximoPendente"
+                        wire:loading.attr="disabled"
+                        class="btn btn-primary min-h-12 w-full"
+                    >
+                        <x-heroicon-o-paper-airplane class="size-5" aria-hidden="true" />
+                        Enviar Próximo Pendente
+                    </button>
+                @else
+                    <div role="status" class="alert alert-success py-3 text-xs font-semibold">
+                        <x-heroicon-o-check-circle class="size-5 shrink-0" aria-hidden="true" />
+                        <span>Todos os envios foram finalizados!</span>
+                    </div>
+                @endif
+            </div>
+        </div>
     </div>
 
-    {{-- Lista de Envios --}}
-    <div class="space-y-4">
-        <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-            <flux:heading size="lg">Destinatários</flux:heading>
+    <section class="space-y-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <h2 class="text-lg font-bold text-base-content">Destinatários</h2>
 
-            <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto items-center">
-                <flux:select wire:model.live="filter" class="w-full sm:w-40" size="sm">
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-[11rem_16rem]">
+                <x-ui.select wire:model.live="filter" aria-label="Filtrar destinatários">
                     <option value="all">Todos</option>
                     <option value="pending">Pendentes</option>
                     <option value="sent">Enviados</option>
-                </flux:select>
+                </x-ui.select>
 
-                <flux:input wire:model.live.debounce.300ms="search" icon="magnifying-glass" placeholder="Buscar contato..." class="w-full sm:max-w-xs" size="sm" />
+                <x-ui.input
+                    wire:model.live.debounce.300ms="search"
+                    icon="magnifying-glass"
+                    placeholder="Buscar contato..."
+                    aria-label="Buscar contato"
+                />
             </div>
         </div>
 
-        <flux:card class="overflow-x-auto p-0 border border-zinc-200 dark:border-zinc-700 shadow-sm rounded-xl">
-            <flux:table>
-                <flux:table.columns>
-                    <flux:table.column>Destinatário</flux:table.column>
-                    <flux:table.column>Telefone</flux:table.column>
-                    <flux:table.column>Status</flux:table.column>
-                    <flux:table.column>Último Clique</flux:table.column>
-                    <flux:table.column align="end">Ações</flux:table.column>
-                </flux:table.columns>
+        <div class="card overflow-hidden border border-base-300 bg-base-100">
+            {{-- Mobile: lista em cards --}}
+            <div class="divide-y divide-base-300 md:hidden">
+                @forelse ($envios as $envio)
+                    <article wire:key="envio-mob-{{ $envio->idt_mensagem_envio }}" class="space-y-3 p-4">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <p class="font-semibold text-base-content break-words">{{ $envio->nom_destinatario }}</p>
+                                <p class="text-xs tabular-nums text-base-content/70">{{ \App\Services\PhoneService::format($envio->tel_destinatario) }}</p>
+                                <p class="mt-0.5 text-[11px] tabular-nums text-base-content/60">
+                                    {{ $envio->dat_envio ? 'Enviado em '.$envio->dat_envio->format('d/m/Y H:i:s') : 'Ainda não enviado' }}
+                                </p>
+                            </div>
+                            @if ($envio->ind_enviado)
+                                <span class="badge badge-success badge-soft badge-sm shrink-0 font-semibold">Enviado</span>
+                            @else
+                                <span class="badge badge-warning badge-soft badge-sm shrink-0 font-semibold">Pendente</span>
+                            @endif
+                        </div>
 
-                <flux:table.rows>
-                    @forelse ($envios as $envio)
-                        <flux:table.row :key="'envio-'.$envio->idt_mensagem_envio">
-                            <flux:table.cell class="font-medium text-zinc-900 dark:text-white">
-                                {{ $envio->nom_destinatario }}
-                            </flux:table.cell>
+                        <div class="flex gap-2">
+                            <a
+                                href="{{ $this->gerarUrlWhatsapp($envio) }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                wire:click="marcarComoEnviado({{ $envio->idt_mensagem_envio }})"
+                                class="btn btn-outline btn-success btn-sm min-h-11 flex-1"
+                            >
+                                <x-heroicon-o-chat-bubble-left class="size-4" aria-hidden="true" />
+                                Abrir WhatsApp
+                            </a>
 
-                            <flux:table.cell class="text-zinc-600 dark:text-zinc-400">
-                                {{ \App\Services\PhoneService::format($envio->tel_destinatario) }}
-                            </flux:table.cell>
+                            @if ($envio->ind_enviado)
+                                <button
+                                    type="button"
+                                    wire:click="resetarEnvio({{ $envio->idt_mensagem_envio }})"
+                                    aria-label="Resetar envio de {{ $envio->nom_destinatario }}"
+                                    class="btn btn-ghost btn-square btn-sm min-h-11 min-w-11"
+                                >
+                                    <x-heroicon-o-arrow-path class="size-4" aria-hidden="true" />
+                                </button>
+                            @endif
+                        </div>
+                    </article>
+                @empty
+                    <div class="px-4 py-10 text-center text-base-content/60">
+                        Nenhum destinatário encontrado.
+                    </div>
+                @endforelse
+            </div>
 
-                            <flux:table.cell>
-                                @if ($envio->ind_enviado)
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-green-50 dark:bg-green-950/20 px-2.5 py-0.5 text-xs font-semibold text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-green-600 dark:bg-green-400"></span>
-                                        Enviado
-                                    </span>
-                                @else
-                                    <span class="inline-flex items-center gap-1.5 rounded-full bg-yellow-50 dark:bg-yellow-950/20 px-2.5 py-0.5 text-xs font-semibold text-yellow-700 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800">
-                                        <span class="h-1.5 w-1.5 rounded-full bg-yellow-600 dark:bg-yellow-400"></span>
-                                        Pendente
-                                    </span>
-                                @endif
-                            </flux:table.cell>
-
-                            <flux:table.cell class="text-zinc-500 text-sm">
-                                {{ $envio->dat_envio ? $envio->dat_envio->format('d/m/Y H:i:s') : '—' }}
-                            </flux:table.cell>
-
-                            <flux:table.cell>
-                                <div class="flex justify-end gap-2">
-                                    <a
-                                        href="{{ $this->gerarUrlWhatsapp($envio) }}"
-                                        target="_blank"
-                                        wire:click="marcarComoEnviado({{ $envio->idt_mensagem_envio }})"
-                                        class="inline-flex items-center justify-center p-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 transition-colors"
-                                        title="Disparar no WhatsApp"
-                                    >
-                                        <flux:icon.chat-bubble-left class="size-4" />
-                                    </a>
-
+            {{-- Desktop: tabela --}}
+            <div class="hidden overflow-x-auto md:block">
+                <table class="table">
+                    <thead>
+                        <tr class="text-xs uppercase tracking-wider text-base-content/60">
+                            <th>Destinatário</th>
+                            <th>Telefone</th>
+                            <th>Status</th>
+                            <th>Último Clique</th>
+                            <th class="text-right">Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($envios as $envio)
+                            <tr wire:key="envio-desk-{{ $envio->idt_mensagem_envio }}" class="hover:bg-base-200/50">
+                                <td class="font-medium text-base-content">{{ $envio->nom_destinatario }}</td>
+                                <td class="whitespace-nowrap tabular-nums text-base-content/80">{{ \App\Services\PhoneService::format($envio->tel_destinatario) }}</td>
+                                <td>
                                     @if ($envio->ind_enviado)
-                                        <flux:button
-                                            icon="arrow-path"
-                                            size="sm"
-                                            variant="ghost"
-                                            wire:click="resetarEnvio({{ $envio->idt_mensagem_envio }})"
-                                        />
+                                        <span class="badge badge-success badge-soft badge-sm font-semibold">Enviado</span>
+                                    @else
+                                        <span class="badge badge-warning badge-soft badge-sm font-semibold">Pendente</span>
                                     @endif
-                                </div>
-                            </flux:table.cell>
-                        </flux:table.row>
-                    @empty
-                        <flux:table.row>
-                            <flux:table.cell colspan="5" class="text-center py-10 text-zinc-500">
-                                Nenhum destinatário encontrado.
-                            </flux:table.cell>
-                        </flux:table.row>
-                    @endforelse
-                </flux:table.rows>
-            </flux:table>
-        </flux:card>
+                                </td>
+                                <td class="whitespace-nowrap text-sm tabular-nums text-base-content/70">
+                                    {{ $envio->dat_envio ? $envio->dat_envio->format('d/m/Y H:i:s') : '—' }}
+                                </td>
+                                <td>
+                                    <div class="flex items-center justify-end gap-1.5">
+                                        <a
+                                            href="{{ $this->gerarUrlWhatsapp($envio) }}"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            wire:click="marcarComoEnviado({{ $envio->idt_mensagem_envio }})"
+                                            aria-label="Disparar no WhatsApp para {{ $envio->nom_destinatario }}"
+                                            title="Disparar no WhatsApp"
+                                            class="btn btn-outline btn-success btn-square btn-sm min-h-10 min-w-10"
+                                        >
+                                            <x-heroicon-o-chat-bubble-left class="size-4" aria-hidden="true" />
+                                        </a>
 
-        <div class="mt-4">
-            {{ $envios->links(data: ['scrollTo' => false]) }}
+                                        @if ($envio->ind_enviado)
+                                            <button
+                                                type="button"
+                                                wire:click="resetarEnvio({{ $envio->idt_mensagem_envio }})"
+                                                aria-label="Resetar envio de {{ $envio->nom_destinatario }}"
+                                                title="Resetar envio"
+                                                class="btn btn-ghost btn-square btn-sm min-h-10 min-w-10"
+                                            >
+                                                <x-heroicon-o-arrow-path class="size-4" aria-hidden="true" />
+                                            </button>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="5" class="py-10 text-center text-base-content/60">
+                                    Nenhum destinatário encontrado.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            @if($envios->hasPages())
+                <div class="border-t border-base-300 bg-base-200/40 px-4 py-3 sm:px-6">
+                    {{ $envios->links(data: ['scrollTo' => false]) }}
+                </div>
+            @endif
         </div>
-    </div>
+    </section>
 </div>
