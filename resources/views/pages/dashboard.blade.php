@@ -144,6 +144,7 @@ new #[Title('Painel')] class extends Component
         }
 
         $mensagensEnviadas = [];
+        $membroDetalhe = null;
 
         if ($chave === 'avulso') {
             $resumos = $resumosQuery->whereNull('idt_membro')->get();
@@ -165,6 +166,7 @@ new #[Title('Painel')] class extends Component
                 $membroQuery->where('idt_associacao', $associacaoId);
             }
             $membro = $membroQuery->first();
+            $membroDetalhe = $membro;
 
             if (! $membro && ! $user->isAdmin()) {
                 return;
@@ -235,6 +237,8 @@ new #[Title('Painel')] class extends Component
                 'has_payment' => $pago,
             ];
         }
+
+        $mesesPagos = $this->calcularMesesPagosExibicao($membroDetalhe, $situacao, $mesesPagos, $total);
 
         $this->pagadorDetalhe = [
             'chave' => $chave,
@@ -317,6 +321,26 @@ new #[Title('Painel')] class extends Component
         }
 
         return $totalPago > 0 ? 'Adimplente' : 'Inadimplente';
+    }
+
+    private function calcularMesesPagosExibicao(?Membro $membro, string $situacao, int $mesesComPagamento, float $totalPago, array &$taxasCache = []): int
+    {
+        if ($situacao === 'Isento') {
+            return 12;
+        }
+
+        if ($membro !== null) {
+            $taxaVigente = $this->obterTaxaVigente($membro->associacao, $taxasCache);
+            $valAnual = (float) ($taxaVigente?->val_anual ?? 0);
+            $valTaxa = (float) ($taxaVigente?->val_taxa ?? 0);
+            $valorTotalAnual = $valAnual > 0 ? $valAnual : ($valTaxa > 0 ? $valTaxa * 12 : 0.0);
+
+            if ($valorTotalAnual > 0 && $totalPago >= $valorTotalAnual) {
+                return 12;
+            }
+        }
+
+        return $mesesComPagamento;
     }
 
     public function abrirFotoPortao(int $membroId): void
@@ -679,7 +703,6 @@ new #[Title('Painel')] class extends Component
                 'num_mes' => $m,
                 'nom_mes' => substr($nomesMeses[$m], 0, 3),
                 'nom_completo' => $nomesMeses[$m],
-                'letra' => mb_substr($nomesMeses[$m], 0, 1),
             ]);
             $totaisPorMes[$selectedYear.'-'.$m] = ['total' => 0, 'identificado' => 0];
         }
@@ -755,6 +778,7 @@ new #[Title('Painel')] class extends Component
             }
 
             $linha['situacao'] = $this->calcularSituacaoMembro($membro, $resumosMembro, $selectedYear, $taxasPorAssociacao);
+            $linha['meses_pagos'] = $this->calcularMesesPagosExibicao($membro, $linha['situacao'], $linha['meses_pagos'], $linha['total'], $taxasPorAssociacao);
 
             $dadosDashboard[] = $linha;
         }
@@ -762,7 +786,7 @@ new #[Title('Painel')] class extends Component
         $membrosIdsAtivos = $membrosAtivos->pluck('idt_membro')->toArray();
         $resumosInativos = $resumosAnoCollection->whereNotNull('idt_membro')->whereNotIn('idt_membro', $membrosIdsAtivos)->groupBy('idt_membro');
         foreach ($resumosInativos as $membroId => $resumosMembro) {
-            $membroInativo = Membro::withoutGlobalScope('associacao')->find($membroId);
+            $membroInativo = Membro::withoutGlobalScope('associacao')->with('associacao')->find($membroId);
             $aprovadoInativo = (bool) $membroInativo?->ind_aprovado;
             $linha = [
                 'chave' => 'membro-'.$membroId,
@@ -793,6 +817,7 @@ new #[Title('Painel')] class extends Component
                 $totaisPorMes[$mesRef->num_ano.'-'.$mesRef->num_mes]['total'] += $valor;
                 $totaisPorMes[$mesRef->num_ano.'-'.$mesRef->num_mes]['identificado'] += $valor;
             }
+            $linha['meses_pagos'] = $this->calcularMesesPagosExibicao($membroInativo, $linha['situacao'], $linha['meses_pagos'], $linha['total'], $taxasPorAssociacao);
             $dadosDashboard[] = $linha;
         }
 
@@ -1624,25 +1649,12 @@ new #[Title('Painel')] class extends Component
                                 @endif
                             </div>
 
-                            {{-- Barra compacta de 12 pílulas (J..D) --}}
-                            <div class="grid grid-cols-12 gap-1" aria-label="{{ $row['meses_pagos'] }} de 12 meses pagos">
-                                @foreach($row['meses'] as $idx => $m)
-                                    @php $mesMeta = $mesesDisponiveis[$idx] ?? null; @endphp
-                                    <span
-                                        title="{{ $mesMeta?->nom_completo ?? ($idx + 1) }}: {{ $m['has_payment'] ? 'R$ '.number_format($m['value'], 2, ',', '.') : 'Em aberto' }}"
-                                        class="flex h-6 items-center justify-center rounded text-[10px] font-bold {{ $m['has_payment'] ? 'bg-success/20 text-success' : 'bg-base-200 text-base-content/40' }}"
-                                    >
-                                        {{ $mesMeta?->letra ?? ($idx + 1) }}
-                                    </span>
-                                @endforeach
-                            </div>
-
                             <div class="flex items-center justify-between gap-2">
                                 <div class="text-sm">
                                     <span class="font-extrabold tabular-nums text-base-content">
                                         R$ {{ number_format($row['total'], 2, ',', '.') }}
                                     </span>
-                                    <span class="ml-1.5 text-xs tabular-nums text-base-content/60">
+                                    <span class="ml-1.5 text-xs tabular-nums {{ $row['meses_pagos'] === 12 ? 'font-semibold text-success' : 'text-base-content/60' }}">
                                         {{ $row['meses_pagos'] }}/12 pagos
                                     </span>
                                 </div>
@@ -1672,7 +1684,7 @@ new #[Title('Painel')] class extends Component
                         <thead>
                             <tr class="bg-base-200/70 text-xs uppercase tracking-wider text-base-content/70">
                                 <th>Pagador</th>
-                                <th>Meses ({{ $selectedYear }})</th>
+                                <th class="text-center">Meses</th>
                                 <th class="text-right">Total</th>
                                 <th class="text-center">Situação</th>
                                 <th class="text-right">Ações</th>
@@ -1753,23 +1765,8 @@ new #[Title('Painel')] class extends Component
                                         </div>
                                     </td>
 
-                                    <td class="w-64">
-                                        <div class="flex items-center gap-2.5">
-                                            <div class="grid flex-1 grid-cols-12 gap-1" aria-label="{{ $row['meses_pagos'] }} de 12 meses pagos">
-                                                @foreach($row['meses'] as $idx => $m)
-                                                    @php $mesMeta = $mesesDisponiveis[$idx] ?? null; @endphp
-                                                    <span
-                                                        title="{{ $mesMeta?->nom_completo ?? ($idx + 1) }}: {{ $m['has_payment'] ? 'R$ '.number_format($m['value'], 2, ',', '.') : 'Em aberto' }}"
-                                                        class="flex h-6 items-center justify-center rounded text-[10px] font-bold {{ $m['has_payment'] ? 'bg-success/20 text-success' : 'bg-base-200 text-base-content/40' }}"
-                                                    >
-                                                        {{ $mesMeta?->letra ?? ($idx + 1) }}
-                                                    </span>
-                                                @endforeach
-                                            </div>
-                                            <span class="w-9 shrink-0 text-right text-xs font-semibold tabular-nums text-base-content/70">
-                                                {{ $row['meses_pagos'] }}/12
-                                            </span>
-                                        </div>
+                                    <td class="whitespace-nowrap text-center font-semibold tabular-nums {{ $row['meses_pagos'] === 12 ? 'text-success' : 'text-base-content/75' }}">
+                                        {{ $row['meses_pagos'] }}/12
                                     </td>
 
                                     <td class="whitespace-nowrap text-right font-bold tabular-nums text-base-content">
